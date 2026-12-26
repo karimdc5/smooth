@@ -173,10 +173,11 @@ else talks to the network only once you switch it on:
 | AI plan limits | the `https://` addresses you add, if any |
 | Local AI | when a question needs current facts, a few search words made from it, to [DuckDuckGo](https://duckduckgo.com), [Bing](https://www.bing.com) and [Google News](https://news.google.com), or [Wikipedia](https://en.wikipedia.org) if they have little; then the first pages found are read. Prices come from [Yahoo Finance](https://finance.yahoo.com), weather and world time from [Open-Meteo](https://open-meteo.com), versions of programs from [GitHub](https://github.com) and [endoflife.date](https://endoflife.date). A page you name is opened. The conversation itself and the files you attach stay here |
 
-Login codes are found by looking at notifications on your computer, and stay there. The clipboard list, pictures included, is
-a folder on your computer and nothing else. It can be switched off, and leaves out what password managers mark as private. AI plan limits come from files T3 Code and Codex keep on your computer and from the
-status line of Claude Code and its own `/usage`, which you can connect in the settings; Smooth never signs in anywhere for them. The pictures of
-people in notifications come from the list of notifications Windows keeps.
+Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
+pin one. The clipboard list, pictures included, is a folder on your computer and nothing else. It can be switched off, and
+leaves out what password managers mark as private. AI plan limits come from files T3 Code and Codex keep on your computer and
+from the status line of Claude Code and its own `/usage`, which you can connect in the settings; Smooth never signs in
+anywhere for them. The pictures of people in notifications come from the list of notifications Windows keeps.
 
 ## Limits from anywhere
 
