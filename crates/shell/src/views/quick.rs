@@ -10,6 +10,9 @@ use std::rc::Rc;
 const W: f32 = 384.0;
 const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
+/// The line above the list of what stays on the bar, and the button below it.
+const NOTE: f32 = 26.0;
+const ANOTHER: f32 = 48.0;
 
 fn tray(st: &State) -> Vec<usize> {
     st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
@@ -88,7 +91,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
-        Quick::Tray => (PAD * 2.0 + 48.0 + tray_rows(st)).min(500.0),
+        Quick::Tray => (PAD * 2.0 + 48.0 + NOTE + tray_rows(st) + ANOTHER).min(560.0),
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
     };
@@ -102,6 +105,9 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         Quick::Tray => {
             let mut a = a;
             head(ui, &mut a, tr("Show on the bar"), None);
+            ui.text(tr("What is on stays there, also when you close it"), a.cut_top(NOTE).inset(4.0, 0.0), 12.5, 400, ui.c.dim);
+            let r = a.cut_bottom(ANOTHER);
+            ui.button(rect(r.x, r.bottom() - 40.0, r.w, 40.0), Some(g::ADD), tr("Keep another app there"), Kind::Normal, Act::AddBeside(true));
             ui.out.body = Some((a, tray_rows(ui.st)));
         }
         Quick::Wifi => wifi(ui, a),

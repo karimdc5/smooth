@@ -408,6 +408,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
         "menu" => What::Menu(Menu::App("Notes".into())),
+        "add-tray" => {
+            shelf(st);
+            st.cfg.bar.tray_pins.push("keep:com.squirrel.Discord.Discord".into());
+            st.add.tray = true;
+            What::Add
+        }
         "menu-kept" => What::Menu(Menu::Kept("MSEdge".into())),
         "menu-bar" => What::Menu(Menu::Bar),
         "menu-added" => {

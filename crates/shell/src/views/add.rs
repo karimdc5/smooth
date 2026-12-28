@@ -74,7 +74,10 @@ pub fn draw(ui: &mut Ui) {
     let mut nav = a.cut_left(NAV);
     a.cut_left(20.0);
     let n = st.apps.iter().filter(|x| st.on_bar(&x.id)).count() as u64;
-    let line = nav.cut_bottom(FOOT).inset(11.0, 0.0);
+    let line = nav.cut_bottom(28.0).inset(11.0, 0.0);
+    let places = [(tr("App icons"), false), (tr("Tray icons"), true)].map(|(t, tray)| (t.to_string(), st.add.tray == tray, Act::AddBeside(tray)));
+    ui.segments(nav.cut_bottom(36.0), &places);
+    ui.text(tr("Place on the bar"), nav.cut_bottom(24.0).inset(11.0, 0.0), 12.0, 400, c.dim);
     ui.text(&plural(n, "app on the bar", "apps on the bar", ["aplikacja na pasku", "aplikacje na pasku", "aplikacji na pasku"]), line, 12.0, 400, c.faint);
     let looking = !st.draft(Field::Apps).trim().is_empty();
     for (v, n) in st.add_views() {
@@ -177,7 +180,7 @@ pub fn body(ui: &mut Ui) {
 
 fn cell(ui: &mut Ui, app: &smooth_platform::apps::App, r: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let on = st.on_bar(&app.id);
+    let on = st.chosen(&app.id);
     let long = ui.p.measure(&app.name, 12.0, 400) > r.w - 12.0;
     let s = ui.spot(r, &app.name, 18.0, Act::OnBar(app.id.clone(), !on));
     s.role = Role::Toggle(on);
@@ -229,6 +232,11 @@ mod tests {
             "Programs and shortcuts",
             "All files",
             "Choose which apps are on the bar",
+            "App icons",
+            "Tray icons",
+            "Place on the bar",
+            "Keep another app there",
+            "What is on stays there, also when you close it",
             "Take off the bar",
             "Keep next to the tray icons",
             "Take away from the tray icons",

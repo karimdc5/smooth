@@ -73,6 +73,10 @@ impl State {
                 Seat::Icon(i) => self.behind(&self.tray[*i]).is_some_and(|a| a == id),
             })
     }
+    /// Whether the page for adding apps shows this one as chosen.
+    pub fn chosen(&self, id: &str) -> bool {
+        if self.add.tray { self.kept(id) } else { self.on_bar(id) }
+    }
     pub fn seat_name(&self, id: &str) -> String {
         crate::here::by_id(id).map_or_else(|| self.app_name(id), |k| k.name.into())
     }
@@ -156,6 +160,18 @@ impl App {
     pub fn adding(&self) -> bool {
         self.panel() == Some(&What::Add)
     }
+    /// The same for the group that is chosen on the page. An app is in one of them.
+    pub fn place(&mut self, id: &str, on: bool) {
+        if !(self.adding() && self.st.add.tray) {
+            return self.put_on_bar(id, on);
+        }
+        self.seat(id, on);
+        if on && self.st.pins().iter().any(|p| p == id) {
+            let mut v = self.st.pins().to_vec();
+            v.retain(|p| p != id);
+            self.set(|c| c.bar.pins = Some(v));
+        }
+    }
     pub fn put_on_bar(&mut self, id: &str, on: bool) {
         if on == self.st.on_bar(id) {
             return;
@@ -230,7 +246,7 @@ impl App {
                 self.added_changed();
                 last = Some(id.clone());
             }
-            self.put_on_bar(&id, true);
+            self.place(&id, true);
         }
         // A single new one can be given another name right away.
         match last.filter(|_| !many && self.adding()) {

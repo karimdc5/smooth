@@ -91,12 +91,19 @@ impl App {
                 }
                 self.set(|c| c.bar.start_pins = Some(v));
             }
-            Act::OnBar(id, on) => self.put_on_bar(&id, on),
+            Act::OnBar(id, on) => self.place(&id, on),
             Act::Keep(id, on) => self.seat(&id, on),
             Act::AddView(v) => {
                 self.st.add.view = v;
                 self.st.drafts.insert(Field::Apps, TextBox::default());
                 self.dirty |= topic::VIEW | topic::EDIT;
+            }
+            Act::AddBeside(tray) => {
+                if !self.adding() {
+                    self.act(Act::Open(What::Add), at);
+                }
+                self.st.add.tray = tray;
+                self.dirty |= topic::VIEW;
             }
             Act::AddPlace(folder) => crate::shelf::choose(&self.link, folder),
             Act::AddSite => self.add_step(Step::Site),

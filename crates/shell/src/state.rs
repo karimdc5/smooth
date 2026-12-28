@@ -145,6 +145,8 @@ pub enum Field {
 pub struct Add {
     pub view: smooth_core::catalog::View,
     pub step: Step,
+    /// They go next to the tray icons, instead of to the other apps.
+    pub tray: bool,
     /// Something is being dragged over it.
     pub over: bool,
 }
@@ -201,6 +203,8 @@ pub enum Act {
     /// Next to the tray icons for good, whether it runs or not.
     Keep(String, bool),
     AddView(smooth_core::catalog::View),
+    /// The page for adding apps puts them next to the tray icons from here on, or not.
+    AddBeside(bool),
     /// Look for something that is not in the list: a folder, or else a program.
     AddPlace(bool),
     AddSite,

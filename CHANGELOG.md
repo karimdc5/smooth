@@ -16,8 +16,8 @@ those who use Smooth: what they will notice, in plain words.
 - From this version on, Smooth notices by itself that its code was changed. It never replaces such a copy, and has a message for your Claude instead.
 - Add apps: right-click the bar to see every app on this PC, the well-known ones first. One click puts it on the bar, another takes it off. What is
   missing you drop there or choose yourself: a program, a folder or a website, with a name of your own.
-- Every app next to the tray icons can now stay there for good, also when it is closed or force quit. A click opens it again. Right-click an app on the
-  bar and choose "Keep next to the tray icons".
+- Every app next to the tray icons can now stay there for good, also when it is closed or force quit. A click opens it again. "Pin icons" in
+  quick settings has a switch for each, and Add apps can put any app there. Or right-click an app on the bar.
 - Rogue works in the window or tab you mean. Say "in the bakery tab", choose it from a list, or drag the target from his chat onto it. A frame shows
   where he is.
 - Search in Start finds files on every drive, by name, kind or day, even with a typing mistake. The list of names stays on this computer.
