@@ -185,11 +185,11 @@ To bring a new version in and lose nothing:
    files that belong to them, and commit. Without a name in git, use one for this folder only: `git config user.name "me"` and
    `git config user.email "me@localhost"`. Push nothing unless the user asks.
 3. Look at `git remote -v`. One has to be `https://github.com/karimdc5/smooth`; it is called `origin` here. If none is, add it as `smooth`.
-4. Fetch and merge, with the version Smooth told of, or the newest one on https://github.com/karimdc5/smooth/releases:
+4. Fetch and merge the newest version. Its number is on https://github.com/karimdc5/smooth/releases/latest, and stands for `<version>` here:
 
    ```powershell
-   git fetch origin main tag v2026.12.2
-   git merge v2026.12.2
+   git fetch origin main tag "v<version>"
+   git merge "v<version>"
    ```
 
    Only merge. No `reset`, no `checkout` or `restore` over files, no `clean`, no force, and no stash that is not brought back. `git merge --abort`
