@@ -461,6 +461,27 @@ impl Drop for Source {
     }
 }
 
+/// Where people keep things, wherever they have moved it to.
+pub fn homes() -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = [FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Pictures, FOLDERID_Videos, FOLDERID_Music].iter().filter_map(known_dir).collect();
+    v.extend(["OneDrive", "OneDriveConsumer", "OneDriveCommercial"].iter().filter_map(std::env::var_os).map(PathBuf::from).filter(|p| p.is_absolute()));
+    v.sort();
+    v.dedup();
+    v
+}
+/// When a document was last opened from anywhere: its name, and seconds since 1970.
+pub fn opened() -> Vec<(String, i64)> {
+    let Some(dir) = std::env::var_os("APPDATA") else { return vec![] };
+    let when = |m: std::fs::Metadata| m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs() as i64);
+    let all = std::fs::read_dir(PathBuf::from(dir).join(r"Microsoft\Windows\Recent")).into_iter().flatten().flatten();
+    all.filter_map(|f| Some((f.file_name().to_string_lossy().strip_suffix(".lnk")?.to_string(), when(f.metadata().ok()?)?))).collect()
+}
+/// Is this file only in the cloud? Then reading it would fetch it.
+pub fn away(path: &str) -> bool {
+    use windows::Win32::Storage::FileSystem::{GetFileAttributesW, INVALID_FILE_ATTRIBUTES};
+    let a = unsafe { GetFileAttributesW(&HSTRING::from(path)) };
+    a != INVALID_FILE_ATTRIBUTES && a & (0x1000 | 0x40000 | 0x400000) != 0
+}
 fn known_dir(id: &GUID) -> Option<PathBuf> {
     unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok().map(take).filter(|p| !p.is_empty()).map(PathBuf::from) }
 }

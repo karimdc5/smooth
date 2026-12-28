@@ -73,6 +73,7 @@ pub enum Tick {
     Switcher,
     Apps,
     Files,
+    Names,
     Towns,
     Rescan,
     Weather,
@@ -367,6 +368,8 @@ impl App {
         for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
+        crate::finder::spare(&a.st.chat.talks.spared);
+        a.at(Tick::Names, now + Duration::from_secs(60));
         a.arrived();
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
@@ -661,6 +664,13 @@ impl App {
                     self.after(Tick::Apps, ms);
                 }
             }
+            // The first list of all files, and later what is new in it, or Windows would forget it.
+            Tick::Names => {
+                if self.st.cfg.search.files && !self.game {
+                    jobs::names(&self.link, crate::finder::Care::Whole);
+                }
+                self.after(Tick::Names, if self.game { 10 * 60_000 } else { 2 * 60 * 60_000 });
+            }
             Tick::Files => {
                 let q = self.st.draft(Field::Search).trim().to_string();
                 if self.st.cfg.search.files && q.chars().count() >= 2 {
@@ -730,6 +740,7 @@ impl App {
             Tick::Display => self.rebuild(),
             Tick::Trim => {
                 if self.shown.panel.is_none() {
+                    crate::finder::rest();
                     self.thin_out();
                     self.gfx.trim();
                     util::give_back();
@@ -1079,10 +1090,13 @@ impl App {
             }
             Msg::Files(q, v) => {
                 if st.draft(Field::Search).trim() == q {
-                    st.results.retain(|h| !matches!(h.icon, IconRef::File(_)));
-                    st.results.extend(v.iter().map(crate::search::file_hit));
-                    crate::search::sort(&mut st.results);
+                    crate::search::put_files(st, &v);
                     self.dirty |= topic::SEARCH;
+                }
+            }
+            Msg::Names => {
+                if self.panel() == Some(&What::Start) {
+                    self.later(Tick::Files, 15);
                 }
             }
             Msg::Weather(w) => match w {
@@ -1535,6 +1549,7 @@ impl App {
         };
         if game != self.game {
             self.game = game;
+            crate::finder::busy(game);
             if game {
                 self.close(false);
                 keys::stop();
@@ -1828,8 +1843,11 @@ impl App {
         match w {
             What::Start => {
                 self.st.drafts.insert(Field::Search, TextBox::default());
-                (self.st.results, self.st.selected) = (vec![], 0);
+                (self.st.results, self.st.selected, self.st.first) = (vec![], 0, 0);
                 self.set_field(Some(Field::Search));
+                if self.st.cfg.search.files {
+                    jobs::names(&self.link, crate::finder::Care::Glance);
+                }
                 self.refresh_apps();
                 if self.st.cfg.search.recent {
                     jobs::recent(&self.link);

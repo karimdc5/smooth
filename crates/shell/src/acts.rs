@@ -549,6 +549,7 @@ impl App {
             Act::LowerChat(false) => self.open(What::Widget(Island::LocalAi), Some(at.monitor), None),
             Act::Result(i) => {
                 if let Some(h) = self.st.results.get(i).cloned() {
+                    crate::search::opened(&h);
                     self.act(h.act, at);
                 }
             }
@@ -1223,6 +1224,10 @@ impl App {
     /// Look where the files are, for Rogue. `now`: even if that was done lately.
     pub fn read_files(&mut self, now: bool) {
         let t = &self.st.chat.talks;
+        crate::finder::spare(&t.spared);
+        if t.no_files && !self.st.cfg.search.files {
+            util::thread("names", crate::finder::forget);
+        }
         crate::folders::read(&self.link, &crate::folders::Reach { on: !t.no_files, spared: t.spared.clone() }, now);
     }
     /// A folder that he leaves alone.

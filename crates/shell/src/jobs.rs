@@ -1,8 +1,10 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
+use crate::finder;
 use smooth_core::agents::Agent;
 use smooth_core::color::Color;
 use smooth_core::date::{self, Date};
 use smooth_core::feeds::{self, Town, Weather};
+use smooth_core::find::Found as File;
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::removal::Remove;
@@ -54,7 +56,10 @@ pub enum Msg {
     Pins(Vec<smooth_core::tasks::Shortcut>),
     Name(String, String),
     Recent(Vec<(String, String)>),
-    Files(String, Vec<os::files::Hit>),
+    /// Files for what was typed.
+    Files(String, Vec<File>),
+    /// The list of all files is different now.
+    Names,
     Weather(Option<Weather>),
     Towns(Vec<Town>),
     Events(Vec<Event>),
@@ -307,23 +312,46 @@ pub fn wallpapers(link: &Link) {
 }
 
 static QUERY: AtomicU64 = AtomicU64::new(0);
+/// Files for what was typed: by their names at once, and then, if nothing else is typed, by the words in them.
 pub fn files(link: &Link, query: String) {
+    const MOST: usize = 60;
     let link = link.clone();
     let turn = QUERY.fetch_add(1, SeqCst) + 1;
     thread("files", move || {
-        const MAX: usize = 8;
         // Something else may be typed in the meantime.
         let current = || QUERY.load(SeqCst) == turn;
-        let mut hits = os::files::search(&query, MAX).unwrap_or_default();
-        if current() {
-            link.send(Msg::Files(query.clone(), hits.clone()));
+        // Until there is a list, Windows is asked.
+        let mut all = finder::search(&query, MOST).unwrap_or_else(|| found(os::files::search(&query, 8).unwrap_or_default().into_iter().map(|h| (h.path, h.folder))));
+        if !current() {
+            return;
         }
-        if hits.len() < MAX && current() {
-            let more = os::files::elsewhere(&query, MAX - hits.len());
-            if !more.is_empty() && current() {
-                hits.extend(more);
-                link.send(Msg::Files(query, hits));
-            }
+        link.send(Msg::Files(query.clone(), all.clone()));
+        let words = finder::inside(&query);
+        if words.iter().all(|w| w.chars().count() < 3) || all.len() >= MOST / 2 {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        if !current() {
+            return;
+        }
+        let holding = os::files::holding(&words, 12).unwrap_or_default().into_iter().filter(|p| !finder::left_out(p) && !all.iter().any(|f| f.path == *p));
+        let holding = found(holding.map(|p| (p, false)));
+        if !holding.is_empty() && current() {
+            all.extend(holding.into_iter().map(|f| File { score: crate::search::INSIDE, ..f }));
+            link.send(Msg::Files(query, all));
+        }
+    });
+}
+fn found(all: impl Iterator<Item = (String, bool)>) -> Vec<File> {
+    let time = |p: &str| std::fs::metadata(p).ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs() as i64);
+    all.map(|(path, folder)| File { name: path.rsplit('\\').next().unwrap_or("").into(), time: time(&path).unwrap_or(0), folder, score: 200, path, ..Default::default() }).collect()
+}
+/// Bring the list of all files up to date.
+pub fn names(link: &Link, care: finder::Care) {
+    let link = link.clone();
+    thread("names", move || {
+        if finder::refresh(care) {
+            link.send(Msg::Names);
         }
     });
 }

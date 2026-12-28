@@ -458,6 +458,11 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 st.drafts.insert(Field::Search, TextBox::new(value));
                 st.results = crate::search::results(&st, value);
                 st.selected = 0;
+                // Made-up files, never those of whoever makes the picture.
+                if std::env::var_os("SMOOTH_DISK").is_some() {
+                    crate::finder::refresh(crate::finder::Care::Whole);
+                    crate::search::put_files(&mut st, &crate::finder::search(value, 60).unwrap_or_default());
+                }
             }
             _ => {}
         }

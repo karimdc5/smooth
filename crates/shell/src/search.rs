@@ -1,6 +1,7 @@
 //! What typing in Start finds.
 use crate::state::*;
 use crate::ui::g;
+use smooth_core::find::Found;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
 use smooth_core::{calc, quickadd, search};
@@ -34,7 +35,7 @@ const PAGES: &[(&str, &str, char)] = &[
 ];
 
 fn hit(title: &str, sub: &str, icon: IconRef, kind: &'static str, act: Act, score: i32) -> Hit {
-    Hit { title: title.into(), sub: sub.into(), icon, act, kind, more: vec![], score }
+    Hit { title: title.into(), sub: sub.into(), icon, act, kind, more: vec![], score, time: 0 }
 }
 
 pub fn app_hit(st: &State, id: &str, score: i32) -> Hit {
@@ -87,13 +88,53 @@ pub fn pins_changed(st: &mut State) {
         h.more = more.unwrap_or(std::mem::take(&mut h.more));
     }
 }
-pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
-    let dir = std::path::Path::new(&f.path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut h = hit(&f.name, &dir, IconRef::File(f.path.clone()), if f.folder { tr("Folder") } else { tr("File") }, Act::Url(f.path.clone()), 60);
+/// What a file gets that has the words only in its text: after all names, before the web.
+pub const INSIDE: i32 = 45;
+
+pub fn file_hit(f: &Found) -> Hit {
+    let mut dir = place_of(&f.path);
+    if f.away {
+        dir = format!("{} · {dir}", tr("Only in OneDrive"));
+    }
+    let kind = match f {
+        _ if f.folder => tr("Folder"),
+        _ if f.score == INSIDE => tr("In the text"),
+        _ => tr("File"),
+    };
+    // Windows does not show these endings either.
+    let name = [".lnk", ".url"].iter().find_map(|e| f.name.strip_suffix(e)).unwrap_or(&f.name);
+    // The last names are still worth more than a word in a text, and than the web.
+    let mut h = hit(name, &dir, IconRef::File(f.path.clone()), kind, Act::Url(f.path.clone()), if f.score == INSIDE { INSIDE } else { f.score.max(INSIDE + 1) });
+    h.time = if f.time > 0 { smooth_platform::util::to_local(f.time) } else { 0 };
     h.more = vec![(g::FOLDER, tr("Show in folder"), Act::Reveal(f.path.clone())), (g::COPY, tr("Copy the path"), Act::Copy(f.path.clone()))];
     h
 }
 
+/// This one was opened. Files that are opened again and again come first.
+pub fn opened(h: &Hit) {
+    if let IconRef::File(p) = &h.icon {
+        let name = p.rsplit('\\').next().unwrap_or("").to_string();
+        smooth_platform::util::thread("opened", move || crate::finder::opened(&name));
+    }
+}
+/// The folder a file is in, without the way to the folders of the user: `Documents › Work`.
+fn place_of(path: &str) -> String {
+    let dir = path.rsplit_once('\\').map_or("", |d| d.0);
+    let home = std::env::var("USERPROFILE").unwrap_or_default();
+    let near = dir.strip_prefix(&home[..]).filter(|r| !home.is_empty() && r.starts_with('\\'));
+    near.map_or(dir, |r| &r[1..]).split('\\').collect::<Vec<_>>().join(" › ")
+}
+/// Files for `query` have arrived. What was chosen stays chosen.
+pub fn put_files(st: &mut State, files: &[Found]) {
+    let chosen = st.results.get(st.selected).filter(|_| st.selected > 0).map(|h| (h.title.clone(), h.sub.clone(), h.kind));
+    st.results.retain(|h| !matches!(h.icon, IconRef::File(_)));
+    // A shortcut to an app that is there as well says nothing new.
+    let apps: Vec<String> = st.results.iter().filter(|h| matches!(h.act, Act::Launch(_))).map(|h| h.title.to_lowercase()).collect();
+    st.results.extend(files.iter().map(file_hit).filter(|h| !(matches!(&h.act, Act::Url(p) if p.ends_with(".lnk") || p.ends_with(".url")) && apps.contains(&h.title.to_lowercase()))));
+    sort(&mut st.results);
+    st.selected = chosen.and_then(|a| st.results.iter().position(|h| h.title == a.0 && h.sub == a.1 && h.kind == a.2)).unwrap_or(0);
+    st.first = st.first.min(st.selected);
+}
 /// Everything that can be answered at once. Files arrive later, from `file_hit`.
 pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let q = query.trim();
@@ -161,12 +202,23 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         v.push(hit(q, tr("Open in the browser"), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(u), 940));
     }
     let e = st.cfg.search.engine;
-    v.push(hit(q, &format!("{} {}", tr("Search with"), e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), 40));
+    v.push(hit(q, &format!("{} {}", tr("Search with"), e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), WEB));
     sort(&mut v);
     v
 }
 pub fn sort(v: &mut [Hit]) {
-    v.sort_by(|a, b| b.score.cmp(&a.score).then(a.title.len().cmp(&b.title.len())));
+    v.sort_by(|a, b| b.score.cmp(&a.score).then(b.time.cmp(&a.time)).then(a.title.len().cmp(&b.title.len())));
+    // The web is in sight, however many files there are.
+    let last = crate::views::start::ROWS - 1;
+    if let Some(i) = v.iter().position(|h| h.score == WEB).filter(|i| *i > last) {
+        v[last..=i].rotate_right(1);
+    }
+}
+const WEB: i32 = 40;
+/// The results for something else that was typed. The files that still fit stay until the new ones are here, or the list would flicker.
+pub fn retyped(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
+    let still: Vec<Hit> = previous.iter().filter(|h| matches!(h.icon, IconRef::File(_)) && h.score != INSIDE && search::score(query, &h.title).is_some()).cloned().collect();
+    refresh(st, query, &still)
 }
 /// Recompute search results after the app list changed, keeping file hits that arrived earlier.
 pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
@@ -245,6 +297,32 @@ mod tests {
         let missing: Vec<_> = all.iter().filter(|t| !smooth_core::i18n::known(t)).collect();
         assert!(missing.is_empty(), "{missing:?}");
     }
+    fn file(path: &str, score: i32) -> Found {
+        Found { name: path.rsplit('\\').next().unwrap().into(), path: path.into(), score, ..Default::default() }
+    }
+    #[test]
+    fn files_find_their_place() {
+        let mut st = state();
+        st.results = results(&st, "note");
+        let mut files: Vec<Found> = (0..20).map(|i| file(&format!(r"C:\a\note {i}.txt"), 600 - i)).collect();
+        files.extend([file(r"C:\Desk\Notepad.lnk", 700), file(r"C:\a\letter.txt", INSIDE), file(r"C:\a\old notes.txt", -90)]);
+        put_files(&mut st, &files);
+        let at = |t: &str| st.results.iter().position(|h| h.title == t);
+        // Apps with the same beginning come first, then files, and the web can still be seen.
+        assert_eq!((&st.results[0].title[..], &st.results[1].title[..]), ("Notepad", "note 0.txt"));
+        assert_eq!(at("note"), Some(crate::views::start::ROWS - 1));
+        assert_eq!(st.results.iter().filter(|h| h.title == "Notepad").count(), 1);
+        assert!(at("letter.txt") > at("old notes.txt") && st.results.len() == 24);
+        // What was chosen stays chosen, wherever it goes.
+        st.selected = 3;
+        let was = st.results[3].title.clone();
+        files.insert(0, file(r"C:\a\note.txt", 690));
+        put_files(&mut st, &files);
+        assert_eq!((st.selected, &st.results[4].title), (4, &was));
+        // Only what still fits stays while somebody goes on typing.
+        let more = retyped(&st, "note 7", &st.results);
+        assert_eq!(more.iter().filter(|h| matches!(h.icon, IconRef::File(_))).map(|h| &h.title[..]).collect::<Vec<_>>(), ["note 7.txt", "note 17.txt"]);
+    }
     #[test]
     fn the_web_is_always_an_option() {
         assert!(results(&state(), "zzzz").iter().any(|h| matches!(&h.act, Act::Url(u) if u.contains("zzzz"))));
@@ -253,7 +331,7 @@ mod tests {
     fn refresh_drops_uninstalled_apps_and_keeps_files() {
         let mut st = state();
         let mut prev = results(&st, "notep");
-        prev.push(file_hit(&smooth_platform::files::Hit { name: "notes.txt".into(), path: r"C:\notes.txt".into(), folder: false }));
+        prev.push(file_hit(&file(r"C:\notes.txt", 60)));
         st.apps.retain(|a| a.id != "notepad");
         let after = refresh(&st, "notep", &prev);
         assert!(!after.iter().any(|h| matches!(&h.act, Act::Launch(id) if id == "notepad")));
