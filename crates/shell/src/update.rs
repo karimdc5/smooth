@@ -2,6 +2,7 @@
 //! stays next to it, and that old program watches over the first seconds of the new one: if it does not
 //! start, everything goes back to how it was.
 use crate::jobs::{Link, Msg};
+use crate::state::Origin;
 use crate::{guard, win};
 use smooth_core::i18n::tr;
 use smooth_core::release::{self, Memory, Release, LARGEST, REPO};
@@ -13,6 +14,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use windows::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS};
+
+/// Why a copy with changes of its own is not replaced.
+pub const CHANGED: &str = "This copy has changes of its own, which a normal update would remove. Your Claude can add the new version and keep them.";
+pub const UNKNOWN: &str = "This copy was built on this PC and may have changes of its own. Your Claude can add the new version and keep them.";
 
 /// What came of looking for a new version.
 pub enum Answer {
@@ -68,6 +73,10 @@ pub fn look(link: &Link) {
 /// Fetch it and put it in place. When that has worked, this program only has to end.
 pub fn fetch(link: &Link, r: Release, trial: bool) {
     let link = link.clone();
+    // The button is not there in this case. But this is where changes would be lost, so it is asked here as well.
+    if Origin::own() != Origin::Published {
+        return link.send(Msg::Updated(Err(tr(CHANGED).into())));
+    }
     thread("update", move || {
         let done = bytes(&link, &r).and_then(|b| replace(&exe(), &b, &r, trial));
         link.send(Msg::Updated(done));
@@ -187,8 +196,55 @@ fn put_back(exe: &Path, old: &Path) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../built.rs"]
+mod built;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    /// Whether changed code is noticed, in whatever way it was changed.
+    #[test]
+    fn whose_code_it_is() {
+        assert!(built::HOME.ends_with(REPO));
+        let dir = std::env::temp_dir().join(format!("smooth-built-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("crates")).unwrap();
+        let git = |a: &[&str]| built::git(&dir, &[&["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"], a].concat()).unwrap_or_else(|| panic!("{a:?}"));
+        let write = |f: &str, t: &str| std::fs::write(dir.join(f), t).unwrap();
+        let publish = || git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        assert_eq!(built::from(&dir), "unknown");
+        git(&["init", "-q"]);
+        write("crates/a.rs", "one\n");
+        write("Cargo.toml", "x\n");
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "1"]);
+        assert_eq!(built::from(&dir), "unknown");
+        git(&["remote", "add", "origin", "https://github.com/somebody/smooth"]);
+        publish();
+        assert_eq!(built::from(&dir), "unknown");
+        git(&["remote", "set-url", "origin", "https://github.com/karimdc5/smooth.git"]);
+        assert_eq!(built::from(&dir), "clean");
+        // Notes beside the code do not matter.
+        write("notes.txt", "mine");
+        assert_eq!(built::from(&dir), "clean");
+        // Changed, a new file, committed.
+        write("crates/a.rs", "two\n");
+        assert_eq!(built::from(&dir), "own");
+        write("crates/a.rs", "one\n");
+        assert_eq!(built::from(&dir), "clean");
+        write("crates/b.rs", "headset\n");
+        assert_eq!(built::from(&dir), "own");
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "mine"]);
+        assert_eq!(built::from(&dir), "own");
+        // Published after all.
+        publish();
+        assert_eq!(built::from(&dir), "clean");
+        // Behind the newest is no change.
+        git(&["checkout", "-q", "HEAD~1"]);
+        assert_eq!(built::from(&dir), "clean");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn names_of_the_files() {
         let exe = Path::new(r"C:\Some.folder\smooth.exe");

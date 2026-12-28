@@ -43,9 +43,22 @@ themselves, and nobody takes them for those of the original project.
    Smooth is offered.
 4. `tools\release.ps1 check` fetches it, compares the sum, looks for anything private in it, and starts it. Then update an older copy to it.
    If Windows Defender flags it, stop here: do not publish it, and do not change it to get past Defender.
-5. `tools\release.ps1 publish` offers the very same file to everybody. Every copy of Smooth hears of it within six hours.
+5. `tools\release.ps1 publish` offers the very same file to everybody. Every copy from 2026.12.2 on hears of it within six hours.
+6. Tell those who still have an older copy, 2026.12.1 or before. They are not offered it, on purpose: such a copy cannot tell whether its code was changed,
+   and would replace it. They paste this into Claude Code, once, whether they have changed anything or not:
 
-To take a release back, delete it on GitHub and publish a higher number: nobody goes back to a lower one. There is no key to sign with. Who can push
+   > Bring my copy of Smooth up to the newest version without losing anything I changed. Read
+   > https://raw.githubusercontent.com/karimdc5/smooth/main/SETUP.md, the part "When the code was changed", and follow it.
+
+   Who has surely changed nothing can also download `smooth-x64.exe` from the release and run it with `--install`. Settings and chats stay either way.
+
+So the program is `smooth-x64.exe` in a release, and there must never be a `smooth.exe` beside it. The workflows and the script see to that, and
+2026.12.1, which has one, cannot be published again.
+
+To take a release back, run `tools\release.ps1 hold`. Nobody is offered it from then on, and a copy that shows the offer already cannot fetch it.
+Nothing is deleted, and `publish` brings it back. Whoever has updated keeps it until a higher number is out: nobody goes back to a lower one.
+
+There is no key to sign with. Who can push
 to this repository can send an update to everybody who has Smooth, so whoever can should have two-factor authentication turned on.
 
 ## Reporting a problem

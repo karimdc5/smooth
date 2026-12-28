@@ -150,8 +150,54 @@ as the model has to be read from the disk.
 ## Later
 
 - **A newer version:** Smooth says so itself, on the bar where other notifications show too. A click tells what is new, and *Update now* fetches it from
-  GitHub, already built. Nothing is installed without that click, and settings and chats stay. If the new version does not start, the old one comes
-  back. *Settings → About* looks for one at once. Building it anew works too: `git pull` in the folder, build, and `--install` from their own terminal.
+  GitHub, already built. Nothing is installed without that click, and settings and chats stay. *Skip this version* keeps quiet until there is a newer
+  one. If the new version does not start, the old one comes back. *Settings → About* looks for one at once, and has a skipped one too.
+- **If you or the user changed the code:** not *Update now*, see below. Commit such changes right away, on a branch of their own.
 - **Away with it:** *Installed apps* in Windows, then Smooth. It asks whether settings and chats should go too. The folder `smooth` can be
   deleted, and `ollama rm` with the name of a model frees its space.
 - **If it ends by itself:** `%LOCALAPPDATA%\Smooth\crash.txt` says why.
+
+## When the code was changed
+
+*Update now* puts a finished program in the place of the one that runs. The code in the folder stays as it is, but changes to it, such as support for
+another headset, would be gone from the bar until it is built again. So a copy that knows it was built from changed code has *Copy for Claude* there
+instead. **Version 2026.12.1 and older do not know it, and are therefore told of no newer version.** For them this is the way to get one, whether the
+code was changed or not; from then on Smooth tells by itself. If such a copy still offers *Update now* for 2026.12.1, tell the user not to press it.
+
+To bring a new version in and lose nothing:
+
+1. Find the folder: the one with `Cargo.toml` and `crates`, usually `%USERPROFILE%\smooth`. Look with `git status` and `git log --oneline origin/main..`
+   at what was changed, and tell the user in plain words. If the folder has no git history, make a copy of it, clone the repository next to it, and
+   carry the changes over one by one; do not write over the folder.
+2. Save the changes before anything else. If they are not on a branch of their own yet, `git switch -c my-changes`, which keeps them. Then `git add` the
+   files that belong to them, and commit. Without a name in git, use one for this folder only: `git config user.name "me"` and
+   `git config user.email "me@localhost"`. Push nothing unless the user asks.
+3. Look at `git remote -v`. One has to be `https://github.com/karimdc5/smooth`; it is called `origin` here. If none is, add it as `smooth`.
+4. Fetch and merge, with the version Smooth told of, or the newest one on https://github.com/karimdc5/smooth/releases:
+
+   ```powershell
+   git fetch origin main tag v2026.12.2
+   git merge v2026.12.2
+   ```
+
+   Only merge. No `reset`, no `checkout` or `restore` over files, no `clean`, no force, and no stash that is not brought back. `git merge --abort`
+   goes back to where it was.
+5. Where git stops with a conflict, say in plain words what each side wants, and **ask the user** which to keep, or whether both can stay. Never
+   settle it by taking one side for all files.
+6. Go through the user's changes from step 1 and check that each is still in the code. Then run `cargo test --workspace`.
+7. Build and start it. Windows does not let a program that runs be written over, so if Smooth runs from this folder, end it first. **In their own terminal:**
+
+   ```powershell
+   & "$env:USERPROFILE\smooth\target\release\smooth.exe" --quit
+   cd "$env:USERPROFILE\smooth"
+   cargo build --release --locked -p smooth-shell
+   & "$env:USERPROFILE\smooth\target\release\smooth.exe" --install
+   ```
+
+   If it was never installed but started from the folder, leave out `--install` and start the file as before. Without `--locked` if the user's changes
+   brought a new dependency.
+8. Ask the user to try what they had changed, and check that *Settings → About* shows the new number.
+
+If *Update now* was pressed after all, nothing in the folder is lost: do the same steps, and the bar has the changes back.
+
+A change that others could use too, such as another headset, can become part of Smooth: offer the user to send it as a pull request.

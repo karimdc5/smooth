@@ -1,0 +1,20 @@
+name: hold
+# A tag `hold-v…` takes that version out of public offer. It becomes a draft: its file and its tag stay, and
+# `publish.yml` can bring it back. A number after the version, as in `hold-v2026.12.1-2`, is for doing so once more.
+on:
+  push:
+    tags: ["hold-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  hold:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          v=${TAG#hold-}
+          gh release edit "${v%%-*}" --repo "$GITHUB_REPOSITORY" --draft=true

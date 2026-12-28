@@ -1,5 +1,6 @@
 name: publish
 # A tag `publish-v…` offers that version to every copy of Smooth. It builds nothing: the file is the one that was tried.
+# A number after the version, as in `publish-v2026.12.1-2`, is for one that `hold.yml` took back.
 on:
   push:
     tags: ["publish-v*"]
@@ -14,4 +15,10 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release edit "${TAG#publish-}" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest
+        run: |
+          v=${TAG#publish-}
+          # Copies up to 2026.12.1 look for `smooth.exe`, and would put it in the place of code that somebody changed.
+          files=$(gh release view "${v%%-*}" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          grep -qx smooth-x64.exe <<< "$files"
+          if grep -qx smooth.exe <<< "$files"; then exit 1; fi
+          gh release edit "${v%%-*}" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest

@@ -3,6 +3,23 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 2026.12.2
+
+### If you have 2026.12.1 or older
+
+- Your copy does not tell you about this version, because it could not notice changes you made to its code, for example for your headset, and would
+  replace them. Ask your Claude to read "When the code was changed" in SETUP.md. It brings this version in and keeps your changes. From then on
+  Smooth tells you by itself.
+
+### New
+
+- From this version on, Smooth notices by itself that its code was changed. It never replaces such a copy, and has a message for your Claude instead.
+- Skip this version is next to Later and Update now. You hear nothing more until there is a newer one, and Settings → About still has it.
+
+### Fixed
+
+- If a setting has one entry this version does not know, only that entry is left out, and not the whole order of your bar.
+
 ## 2026.12.1
 
 The first version of this Smooth, with Rogue, that comes to you by itself.
