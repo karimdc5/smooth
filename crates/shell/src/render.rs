@@ -922,3 +922,48 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.towns = vec![];
     st
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A list that says it is shorter than it is has its last rows squeezed onto the one before, and nobody can scroll to them.
+    #[test]
+    fn every_list_has_room_for_all_of_its_rows() {
+        unsafe {
+            let _ = RoInitialize(RO_INIT_SINGLETHREADED);
+        }
+        let _queue = unsafe { CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA }) }.unwrap();
+        let gfx = Gfx::new().unwrap();
+        let mut names: Vec<String> = ["home", "month", "notes", "start", "clips", "clips-pictures", "tray-pins", "wifi", "bluetooth", "sound", "mixer", "update", "spotify-lyrics", "ask-shelf", "ask-facts", "ask-style", "ask-folders", "ask-soul", "windows"].map(String::from).to_vec();
+        names.extend(Page::ALL.iter().map(|p| format!("settings-{p:?}").to_lowercase()));
+        names.extend(Island::ALL.iter().map(|i| format!("widget-{i:?}").to_lowercase()));
+        names.extend((0..views::tour::PAGES).map(|n| format!("tour{n}")));
+        let (mut wrong, mut lists) = (vec![], 0);
+        for name in names {
+            let mut st = demo(true, None, None);
+            let Some(what) = pick(&mut st, &name).and_then(|l| l.first().cloned()) else { continue };
+            // A small screen, so that there is something to scroll.
+            let ctx = Ctx { apps: 10, monitor: 1, w: 1280.0, h: 620.0 };
+            let s = views::size(&st, &gfx.shared, ctx, &what);
+            gfx.offscreen(s.0 as u32, s.1 as u32, 1.0, |p| {
+                let mut ui = Ui::new(p, &st, ctx);
+                views::draw(&mut ui, &what);
+                let Some((r, total)) = ui.out.body else { return };
+                lists += 1;
+                p.inner(rect(0.0, 0.0, r.w, total), |p| {
+                    let mut ui = Ui::new(p, &st, ctx);
+                    views::body(&mut ui, &what);
+                    for s in &ui.out.spots {
+                        if s.r.h < 8.0 || s.r.bottom() > total + 0.5 {
+                            wrong.push(format!("{name}: “{}” at {:?} of {total}", s.label, s.r));
+                        }
+                    }
+                });
+            })
+            .unwrap();
+        }
+        assert!(lists > 20, "only {lists} lists were looked at");
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+}

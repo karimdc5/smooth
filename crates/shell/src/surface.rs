@@ -1083,3 +1083,47 @@ impl Surface {
         self.old.iter().map(|o| o.1).chain(a).chain(b).min()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::Quick;
+    use smooth_compose::Bitmap;
+    use smooth_platform::util::SystemLook;
+    use windows::Win32::System::WinRT::*;
+
+    /// A page of its own in no window: what the compositor would show of it.
+    fn seen(gfx: &Rc<Gfx>, what: &What, st: &State, scale: f32, by: &[f32]) -> (u32, u32, Vec<u8>) {
+        let lens = Lens::new(gfx).unwrap();
+        let cx = Cx { gfx, st, motion: Motion { reduced: true, ..Default::default() }, ctx: Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 }, scale, lens: &lens };
+        let size = views::size(st, &gfx.shared, cx.ctx, what);
+        let style = GlassStyle::new(gfx, smooth_compose::Backdrop::Solid, scale, 1.0).unwrap();
+        let mut s = Surface::new(&cx, &style, (1920.0, 1080.0), what, rect(0.0, 0.0, size.0, size.1), (0.0, 0.0)).unwrap();
+        for by in by {
+            s.page.scroll(&cx, what, *by).unwrap();
+        }
+        gfx.capture(&s.page.root.cast().unwrap(), (size.0 * scale) as i32, (size.1 * scale) as i32).unwrap()
+    }
+    #[test]
+    fn the_last_row_of_a_list_can_be_scrolled_to() {
+        let _ = unsafe { RoInitialize(RO_INIT_SINGLETHREADED) };
+        let options = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        let _queue = unsafe { CreateDispatcherQueueController(options) }.unwrap();
+        let gfx = Gfx::new().unwrap();
+        let mut st = State::new(Default::default(), SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        const LAST: [u8; 4] = [10, 20, 250, 255];
+        for i in 0..10 {
+            let mut icon = smooth_platform::tray::Icon::default();
+            (icon.tip, icon.pin_key) = (format!("App {i}"), format!("app:some{i}:1"));
+            icon.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
+            st.tray.push(icon);
+            let colour = if i == 9 { LAST } else { [200, 120, 40, 255] };
+            st.icons.borrow_mut().insert(format!("tray:{i}"), Some(Bitmap::new(16, 16, colour.repeat(256))));
+        }
+        for scale in [1.0, 1.5] {
+            let (_, _, px) = seen(&gfx, &What::Quick(Quick::Tray), &st, scale, &[1e6]);
+            let n = px.chunks(4).filter(|p| p.iter().zip(LAST).all(|(a, b)| a.abs_diff(b) < 12)).count();
+            assert!(n as f32 >= 14.0 * 14.0 * scale * scale, "{n} pixels of the last icon at {scale}");
+        }
+    }
+}

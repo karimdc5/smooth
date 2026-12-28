@@ -102,6 +102,53 @@ impl Gfx {
             painted: Cell::new(0),
         })
     }
+    /// What the compositor makes of a visual, without any window: for tests. Pixels are premultiplied BGRA.
+    /// Blurs of what is behind a window have nothing to show here.
+    pub fn capture(&self, v: &Visual, w: i32, h: i32) -> Result<(u32, u32, Vec<u8>)> {
+        use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, PeekMessageW, MSG, PM_REMOVE};
+        let size = windows::Graphics::SizeInt32 { Width: w, Height: h };
+        let job = self.surfaces.CaptureAsync(v, size, DirectXPixelFormat::B8G8R8A8UIntNormalized, DirectXAlphaMode::Premultiplied, 0.0)?;
+        let since = std::time::Instant::now();
+        // 0: it has only been started.
+        while job.Status()?.0 == 0 && since.elapsed().as_secs() < 10 {
+            let mut m = MSG::default();
+            unsafe {
+                while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&m);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let px = self.read(&job.GetResults()?.cast()?, w as u32, h as u32)?;
+        Ok((w as u32, h as u32, px))
+    }
+    /// The pixels of a surface.
+    fn read(&self, s: &CompositionDrawingSurface, w: u32, h: u32) -> Result<Vec<u8>> {
+        unsafe {
+            let d3d = self.d3d.borrow();
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: w,
+                Height: h,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: D3D11_USAGE_STAGING,
+                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                ..Default::default()
+            };
+            let mut copy = None;
+            d3d.CreateTexture2D(&desc, None, Some(&mut copy))?;
+            let copy = copy.ok_or_else(Error::empty)?;
+            s.cast::<ICompositionDrawingSurfaceInterop2>()?.CopySurface(&copy, 0, 0, None)?;
+            let dc = d3d.GetImmediateContext()?;
+            let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+            dc.Map(&copy, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
+            let out = (0..h as usize).flat_map(|y| std::slice::from_raw_parts((m.pData as *const u8).add(y * m.RowPitch as usize), w as usize * 4).to_vec()).collect();
+            dc.Unmap(&copy, 0);
+            Ok(out)
+        }
+    }
     /// Paint into memory instead of on screen. Pixels are premultiplied BGRA.
     pub fn offscreen(&self, w: u32, h: u32, scale: f32, draw: impl FnOnce(&mut Painter)) -> Result<Vec<u8>> {
         unsafe {
@@ -184,5 +231,39 @@ impl Layer {
     }
     pub fn brush(&self) -> &CompositionSurfaceBrush {
         &self.brush
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smooth_shapes::color::Color;
+    use smooth_shapes::rect;
+    use windows::Win32::System::WinRT::*;
+
+    /// How many pixels of a layer have something on them.
+    fn inked(l: &Layer) -> usize {
+        let (w, h) = l.size.get();
+        let px = l.gfx.read(l.surface.borrow().as_ref().unwrap(), w as u32, h as u32).unwrap();
+        px.chunks(4).filter(|p| p[3] != 0).count()
+    }
+
+    /// Windows keeps small surfaces next to each other in one picture. What sticks out of one, such as the row of
+    /// a list that goes on in the next strip, must not end up on its neighbour.
+    #[test]
+    fn nothing_is_painted_beside_its_own_surface() {
+        unsafe { RoInitialize(RO_INIT_SINGLETHREADED).unwrap() };
+        let _queue = unsafe { CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA }) }.unwrap();
+        let gfx = Gfx::new().unwrap();
+        let layers: Vec<Layer> = (0..12).map(|_| gfx.layer().unwrap()).collect();
+        for (w, h) in [(40.0, 40.0), (352.0, 26.0), (352.0, 480.0)] {
+            for l in &layers {
+                l.paint(w, h, 1.0, |_| {}).unwrap();
+            }
+            layers[5].paint(w, h, 1.0, |p| p.fill(rect(-2000.0, -2000.0, 4000.0, 4000.0), 0.0, Color::WHITE)).unwrap();
+            let ink: Vec<usize> = layers.iter().map(inked).collect();
+            assert_eq!(ink[5], (w * h) as usize, "{ink:?}");
+            assert_eq!(ink.iter().sum::<usize>(), ink[5], "{w}x{h}: {ink:?}");
+        }
     }
 }
