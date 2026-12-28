@@ -105,16 +105,23 @@ pub fn show(window: isize, id: &[i32]) -> bool {
     if pattern::<IUIAutomationSelectionItemPattern>(&e, UIA_SelectionItemPatternId).and_then(|p| unsafe { p.Select() }).is_err() {
         return false;
     }
-    let since = Instant::now();
-    while since.elapsed() < Duration::from_millis(1500) {
-        std::thread::sleep(Duration::from_millis(60));
-        match find() {
-            Some((t, _)) if t.on => return true,
-            Some(_) => {}
-            None => return false,
+    let there = |long: u64| {
+        let since = Instant::now();
+        while since.elapsed() < Duration::from_millis(long) {
+            std::thread::sleep(Duration::from_millis(60));
+            match find() {
+                Some((t, _)) if t.on => return Some(true),
+                Some(_) => {}
+                None => return Some(false),
+            }
         }
-    }
-    false
+        None
+    };
+    // Chrome sometimes takes the first one and does nothing. The other way is what a screen reader does to press it.
+    there(700).unwrap_or_else(|| {
+        let pressed = pattern::<IUIAutomationLegacyIAccessiblePattern>(&e, UIA_LegacyIAccessiblePatternId).and_then(|p| unsafe { p.DoDefaultAction() });
+        pressed.is_ok() && there(1200) == Some(true)
+    })
 }
 /// Where the window is seen, without the edges that are only there to be grabbed. None if it is minimized.
 pub fn bounds(window: isize) -> Option<Frame> {
