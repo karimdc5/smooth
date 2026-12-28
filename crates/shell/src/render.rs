@@ -322,7 +322,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "carried" => What::Carried(61),
         "quick" => What::Quick(Quick::Main),
-        "tray-quick" | "tray-pins" | "tray-bar" => {
+        "tray-quick" | "add-tray" | "tray-bar" => {
+            if name == "add-tray" {
+                shelf(st);
+                st.add.tray = true;
+                st.field = Some(Field::Apps);
+            }
             for (id, label) in [
                 ("Microsoft.Windows.Explorer", "Explorer"),
                 (r"C:\Windows\System32\notepad.exe", "Notepad"),
@@ -347,8 +352,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 // Two that are not running: they keep their place.
                 st.cfg.bar.tray_pins.extend(["keep:Microsoft.Paint_8wekyb3d8bbwe!App", "keep:Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"].map(String::from));
             }
-            if name == "tray-pins" {
-                st.cfg.bar.tray_pins.push("keep:Microsoft.Paint_8wekyb3d8bbwe!App".into());
+            if name == "add-tray" {
+                st.cfg.bar.tray_pins.push("keep:com.squirrel.Discord.Discord".into());
                 // One whose own icon shows a call at the moment: a dark disc with a green ring.
                 let mut icon = os::tray::Icon::default();
                 (icon.tip, icon.pin_key, icon.exe) = ("Voice chat".into(), "app:voice:1".into(), CALLER.into());
@@ -373,7 +378,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     return Some(vec![]);
                 }
                 "tray-quick" => What::Quick(Quick::Main),
-                _ => What::Quick(Quick::Tray),
+                _ => What::Add,
             }
         }
         "add" | "add-drop" | "add-site" | "add-name" | "add-search" | "add-own" => {
@@ -408,12 +413,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
         "menu" => What::Menu(Menu::App("Notes".into())),
-        "add-tray" => {
-            shelf(st);
-            st.cfg.bar.tray_pins.push("keep:com.squirrel.Discord.Discord".into());
-            st.add.tray = true;
-            What::Add
-        }
         "menu-kept" => What::Menu(Menu::Kept("MSEdge".into())),
         "menu-bar" => What::Menu(Menu::Bar),
         "menu-added" => {

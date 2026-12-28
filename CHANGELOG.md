@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 2026.12.3
+
+### Better
+
+- One page for everything on the bar. Add apps shows both groups at the top, App icons and Tray icons, as they are on the bar. Pick one, then click the
+  apps you want in it, or the small × to take one off. An app can be in both.
+- Pin icons in quick settings opens that page at the tray icons, with what runs in the background first, instead of a long list of switches.
+
 ## 2026.12.2
 
 ### If you have 2026.12.1 or older

@@ -19,6 +19,7 @@ pub mod widgets;
 
 use crate::state::*;
 use crate::ui::{Ctx, Ui};
+pub use quick::toggle_pin;
 use smooth_compose::painter::Shared;
 use smooth_core::config::Island;
 
@@ -104,7 +105,7 @@ pub fn topics(w: &What) -> u32 {
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
         What::Spotify => MEDIA | SOUND | ICONS | VIEW,
-        What::Add => APPS | ICONS | EDIT | VIEW,
+        What::Add => APPS | TRAY | ICONS | EDIT | VIEW,
         What::Switcher => VIEW | ICONS | EDIT,
         What::Quick(_) => SOUND | NET | POWER | TRAY | ICONS | VIEW | EDIT | TIMER,
         What::Weather => WEATHER,
@@ -166,7 +167,7 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
         What::Tour(n) => ("tour".into(), n.to_string()),
-        What::Add => ("add".into(), format!("{:?}{}", st.add.view, st.draft(Field::Apps).trim().is_empty())),
+        What::Add => ("add".into(), format!("{}{:?}{}", st.add.tray, st.add.view, st.draft(Field::Apps).trim().is_empty())),
         What::Spotify => ("spotify".into(), spotify::words_of(st)),
         // A conversation grows in place; only the strip is another panel.
         What::Widget(I::LocalAi) => (format!("local{}", st.chat.lowered), format!("{}{:?}{}", st.chat.shelf, st.chat.core, st.chat.aims.is_some())),

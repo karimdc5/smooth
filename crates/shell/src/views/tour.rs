@@ -123,8 +123,8 @@ const SHEETS: [Sheet; 9] = [
         rogue: false,
         cards: &[
             new(g::PIN, "Apps that stay", "", "What you keep next to the tray icons stays when it is closed or force quit. A click opens it on that screen."),
-            new(g::MORE, "Keep it or take it off", "", "Pin icons in quick settings has a switch for each app. Or right-click one on the bar; with Shift if it has a menu of its own."),
-            new(g::ADD, "Add any app", "", "Right-click the bar and choose Add apps. One click puts an app there, and you can add your own programs, folders and websites."),
+            new(g::MORE, "Keep it or take it off", "", "Pin icons in quick settings opens the page for them. Or right-click one on the bar; with Shift if it has a menu of its own."),
+            new(g::ADD, "Add any app", "", "Right-click the bar and choose Add apps. Pick App icons or Tray icons, then click the apps you want there. Your own programs, folders and websites too."),
             new(g::HEADPHONES, "Headset battery", "", "For the Corsair VOID MAX WIRELESS."),
             new(g::BOLT, "AI limits", "", "What is left or used of your Claude Code, Codex and T3 Code plans. Claude Code now updates by itself."),
             new(g::BRUSH, "Liquid glass", "", "In Rogue's chat, the pinned apps, and right here."),

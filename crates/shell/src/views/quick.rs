@@ -10,25 +10,12 @@ use std::rc::Rc;
 const W: f32 = 384.0;
 const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
-/// The line above the list of what stays on the bar, and the button below it.
-const NOTE: f32 = 26.0;
-const ANOTHER: f32 = 48.0;
 
 fn tray(st: &State) -> Vec<usize> {
     st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
 }
 
-fn tray_label(st: &State, i: usize) -> String {
-    let tip = &st.tray[i].tip;
-    if tip.is_empty() {
-        // Some leave theirs without a name.
-        st.behind(&st.tray[i]).map_or(tr("App in the background").into(), |id| st.app_name(&id))
-    } else {
-        tip.replace(['\r', '\n'], " ")
-    }
-}
-
-pub(super) fn toggle_pin(key: String) -> Act {
+pub fn toggle_pin(key: String) -> Act {
     Act::Set(Rc::new(move |cfg| cfg.bar.toggle_tray_pin(&key)))
 }
 
@@ -37,32 +24,13 @@ pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
     ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
 }
 pub(super) fn tray_spot(ui: &mut Ui, i: usize, q: Rect) {
-    let tip = tray_label(ui.st, i);
+    let tip = ui.st.tray_name(i);
     let key = &ui.st.tray[i].pin_key;
     let click = crate::here::of_tray(key).map_or(Act::Tray(i), |k| Act::App(k.id.into()));
     let s = ui.spot(q, &tip, 11.0, click);
     s.alt = Act::TrayMenu(i);
     s.tip = Some(tip);
 }
-/// The real logo of the app a tray icon belongs to, so that one finds it whatever the app has put on that icon at the
-/// moment. If there is something on it, such as a call or a message, a small light has its colour.
-fn logo(ui: &mut Ui, i: usize, r: Rect) {
-    let st = ui.st;
-    let key = st.behind(&st.tray[i]);
-    let Some(b) = key.and_then(|k| st.icon(&k)) else { return ui.picture(&IconRef::File(format!("tray:{i}")), r.center(16.0, 16.0)) };
-    if !ui.p.sees(r) {
-        return;
-    }
-    let r = r.center(LOGO, LOGO);
-    ui.p.image_fit(&b, r, 1.0);
-    if let Some(c) = st.tray[i].image.as_ref().and_then(|p| smooth_core::color::signal(&b.bgra, &p.bgra)) {
-        let (x, y) = (r.right() - 2.0, r.bottom() - 2.0);
-        ui.p.circle(x, y, 5.5, ui.c.solid);
-        ui.p.circle(x, y, 4.0, smooth_core::color::vivid(c));
-    }
-}
-const LOGO: f32 = 20.0;
-
 fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
     st.screens.iter().find(|s| s.monitor == ctx.monitor)
 }
@@ -78,11 +46,6 @@ fn brightness_never_controls_a_different_screen() {
     assert_eq!(brightness(&st, ctx).unwrap().level, 0.3);
 }
 
-/// How tall the list of what can be on the bar is.
-fn tray_rows(st: &State) -> f32 {
-    (crate::here::ALWAYS.len() + st.resting().len() + tray(st).len()) as f32 * 46.0
-}
-
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {
@@ -91,7 +54,6 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
-        Quick::Tray => (PAD * 2.0 + 48.0 + NOTE + tray_rows(st) + ANOTHER).min(560.0),
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
     };
@@ -102,14 +64,6 @@ pub fn draw(ui: &mut Ui, q: Quick) {
     let a = ui.p.area().inset(PAD, PAD);
     match q {
         Quick::Main => main(ui, a),
-        Quick::Tray => {
-            let mut a = a;
-            head(ui, &mut a, tr("Show on the bar"), None);
-            ui.text(tr("What is on stays there, also when you close it"), a.cut_top(NOTE).inset(4.0, 0.0), 12.5, 400, ui.c.dim);
-            let r = a.cut_bottom(ANOTHER);
-            ui.button(rect(r.x, r.bottom() - 40.0, r.w, 40.0), Some(g::ADD), tr("Keep another app there"), Kind::Normal, Act::AddBeside(true));
-            ui.out.body = Some((a, tray_rows(ui.st)));
-        }
         Quick::Wifi => wifi(ui, a),
         Quick::Bluetooth => bluetooth(ui, a),
         Quick::Sound => {
@@ -248,7 +202,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
         let mut heading = a.cut_top(28.0).inset(4.0, 0.0);
         let label = tr("Pin icons");
         let width = ui.p.measure(label, 13.0, 600) + 40.0;
-        ui.button(heading.cut_right(width), Some(g::PIN), label, Kind::Normal, Act::Open(What::Quick(Quick::Tray)));
+        ui.button(heading.cut_right(width), Some(g::PIN), label, Kind::Normal, Act::AddBeside(true));
         ui.text(tr("In the background"), heading, 12.5, 600, c.dim);
         for row in icons.chunks(TRAY_COLS) {
             for (i, r) in row.iter().zip(a.cut_top(42.0).columns(TRAY_COLS, 0.0)) {
@@ -388,52 +342,6 @@ pub fn body(ui: &mut Ui, q: Quick) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
     match q {
-        Quick::Tray => {
-            for k in crate::here::ALWAYS {
-                let r = a.cut_top(46.0).inset(0.0, 2.0);
-                ui.p.fill(r, 13.0, c.card);
-                let toggle = Act::Set(Rc::new(|cfg| {
-                    let off = k.off.unwrap_or_default();
-                    if k.on_bar(&cfg.bar.tray_pins) {
-                        cfg.bar.tray_pins.push(off.to_owned());
-                    } else {
-                        cfg.bar.tray_pins.retain(|p| p != off);
-                        cfg.bar.seat_tray();
-                    }
-                }));
-                ui.toggle(r, 12.0, 13.0, k.on_bar(&st.cfg.bar.tray_pins), k.name, toggle);
-                let mut row = r.inset(12.0, 0.0);
-                ui.picture(&IconRef::App(k.id.into()), row.cut_left(22.0).center(LOGO, LOGO));
-                row.cut_left(10.0);
-                row.cut_right(54.0);
-                ui.text(k.name, row, 13.0, 500, c.text);
-            }
-            // Those that are not running keep their place too, and have to be found here to give it up.
-            for id in st.resting() {
-                let r = a.cut_top(46.0).inset(0.0, 2.0);
-                let name = st.seat_name(&id);
-                ui.p.fill(r, 13.0, c.card);
-                ui.toggle(r, 12.0, 13.0, true, &name, Act::Keep(id.clone(), false));
-                let mut row = r.inset(12.0, 0.0);
-                ui.picture(&IconRef::App(id), row.cut_left(22.0).center(LOGO, LOGO));
-                row.cut_left(10.0);
-                row.cut_right(54.0);
-                ui.text(&name, row, 13.0, 500, c.text);
-            }
-            for i in tray(st) {
-                let r = a.cut_top(46.0).inset(0.0, 2.0);
-                let key = st.tray[i].pin_key.clone();
-                let label = tray_label(st, i);
-                let on = st.cfg.bar.tray_pins.contains(&key);
-                ui.p.fill(r, 13.0, c.card);
-                ui.toggle(r, 12.0, 13.0, on, &label, toggle_pin(key));
-                let mut row = r.inset(12.0, 0.0);
-                logo(ui, i, row.cut_left(22.0));
-                row.cut_left(10.0);
-                row.cut_right(54.0);
-                ui.text(&label, row, 13.0, 500, c.text);
-            }
-        }
         Quick::Wifi => {
             for w in &st.net.networks {
                 let r = a.cut_top(48.0).inset(0.0, 2.0);

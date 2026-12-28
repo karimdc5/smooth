@@ -95,7 +95,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             if open > 1 {
                 v.push(i(g::APPS, tr("All windows"), Act::Windows(id.clone())));
             }
-            v.extend([None, i(g::UNPIN, tr("Take off the bar"), Act::Keep(id.clone(), false)), i(g::ADD, tr("Add apps"), Act::Open(What::Add))]);
+            v.extend([None, i(g::UNPIN, tr("Take off the bar"), Act::Keep(id.clone(), false)), i(g::ADD, tr("Add apps"), Act::AddBeside(true))]);
             if open > 0 {
                 v.extend([None, i(g::CLOSE, if open > 1 { tr("Close all windows") } else { tr("Close") }, Act::CloseApp(id.clone())), bad(g::STOP, tr("End task"), Act::EndTask(id.clone()))]);
             }
@@ -153,7 +153,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         }
         Menu::Tray(pid, key) => {
             let (glyph, label) = if st.cfg.bar.tray_pins.contains(key) { (g::UNPIN, tr("Unpin from the bar")) } else { (g::PIN, tr("Pin to the bar")) };
-            let mut rows = vec![i(glyph, label, super::quick::toggle_pin(key.clone()))];
+            let mut rows = vec![i(glyph, label, super::quick::toggle_pin(key.clone())), i(g::ADD, tr("Add apps"), Act::AddBeside(true))];
             if let Some(pid) = pid {
                 rows.push(bad(g::STOP, tr("End task"), Act::EndProcess(*pid)));
             }

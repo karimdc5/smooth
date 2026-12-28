@@ -94,9 +94,9 @@ If the bar is at the top, panels open below it. Turn the switch off to let the i
 To show the bar on the main monitor alone, turn off *Settings → Bar → On every screen*. With a bar on every screen, *Open apps* below it chooses
 whether each shows all open apps or only those with a window on that screen.
 
-To keep a notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.
-You can also use *Settings → Bar → Tray icons*. Pinned icons appear together while their apps are running.
-Spotify, Firefox, and a pinned Claude or Grok Bot stay there when they are closed too, and open on the screen where you click them:
+To choose what is on the bar, right-click it and open *Add apps*. The page has both groups, *App icons* and *Tray icons*: pick one, then click the
+apps you want in it. *Pin icons* in quick settings and *Settings → Bar → Tray icons* open it at the tray icons, with what runs in the background first.
+What you put there stays when it is closed, and opens on the screen where you click it. Spotify, Firefox, Claude and Grok Bot come to that screen:
 Firefox with a new window if it has none there, the others by moving over.
 Drag the group to move it. When space runs out, select the count to see the rest in quick settings.
 

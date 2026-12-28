@@ -1087,7 +1087,6 @@ impl Surface {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::Quick;
     use smooth_compose::Bitmap;
     use smooth_platform::util::SystemLook;
     use windows::Win32::System::WinRT::*;
@@ -1112,18 +1111,19 @@ mod tests {
         let gfx = Gfx::new().unwrap();
         let mut st = State::new(Default::default(), SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
         const LAST: [u8; 4] = [10, 20, 250, 255];
-        for i in 0..10 {
+        for i in 0..40 {
             let mut icon = smooth_platform::tray::Icon::default();
             (icon.tip, icon.pin_key) = (format!("App {i}"), format!("app:some{i}:1"));
             icon.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
             st.tray.push(icon);
-            let colour = if i == 9 { LAST } else { [200, 120, 40, 255] };
+            let colour = if i == 39 { LAST } else { [200, 120, 40, 255] };
             st.icons.borrow_mut().insert(format!("tray:{i}"), Some(Bitmap::new(16, 16, colour.repeat(256))));
         }
+        st.add.tray = true;
         for scale in [1.0, 1.5] {
-            let (_, _, px) = seen(&gfx, &What::Quick(Quick::Tray), &st, scale, &[1e6]);
+            let (_, _, px) = seen(&gfx, &What::Add, &st, scale, &[1e6]);
             let n = px.chunks(4).filter(|p| p.iter().zip(LAST).all(|(a, b)| a.abs_diff(b) < 12)).count();
-            assert!(n as f32 >= 14.0 * 14.0 * scale * scale, "{n} pixels of the last icon at {scale}");
+            assert!(n as f32 >= 21.0 * 21.0 * scale * scale, "{n} pixels of the last icon at {scale}");
         }
     }
 }

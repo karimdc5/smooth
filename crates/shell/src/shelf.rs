@@ -4,7 +4,7 @@ use crate::here::ALWAYS;
 use crate::jobs::{Link, Msg};
 use crate::state::*;
 use crate::views::topic;
-use smooth_core::catalog::{self, Entry, Shelf, View};
+use smooth_core::catalog::{self, Entry, Head, Shelf, View};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::tasks::Shortcut;
@@ -18,6 +18,14 @@ pub enum Seat {
     Icon(usize),
     /// An app that keeps its place, whether it is running or not.
     App(String),
+}
+/// A tile on the page for adding apps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tile {
+    /// An installed app, by its number.
+    App(usize),
+    /// The icon of something that runs in the background, by its number.
+    Icon(usize),
 }
 /// How the entry of an app begins that was put there by itself and not by its tray icon.
 const KEEP: &str = "keep:";
@@ -61,6 +69,7 @@ impl State {
         v
     }
     /// Those of them that are apps whose icon is not there, without the two that have a switch of their own.
+    #[cfg(test)]
     pub fn resting(&self) -> Vec<String> {
         let own = |id: &String| ALWAYS.iter().any(|k| k.id == id);
         self.seats().into_iter().filter_map(|s| if let Seat::App(id) = s { Some(id) } else { None }).filter(|id| !own(id)).collect()
@@ -73,9 +82,44 @@ impl State {
                 Seat::Icon(i) => self.behind(&self.tray[*i]).is_some_and(|a| a == id),
             })
     }
-    /// Whether the page for adding apps shows this one as chosen.
+    /// Whether the page for adding apps shows this one as chosen: only the group that is open there counts.
     pub fn chosen(&self, id: &str) -> bool {
-        if self.add.tray { self.kept(id) } else { self.on_bar(id) }
+        if self.add.tray { self.kept(id) } else { self.pins().iter().any(|p| p == id) }
+    }
+    /// What a tray icon is called. Some have no name, and others put their news there instead.
+    pub fn tray_name(&self, i: usize) -> String {
+        let t = &self.tray[i];
+        let app = self.behind(t).map(|id| self.app_name(&id));
+        let tip = t.tip.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default();
+        match app {
+            Some(a) if tip.is_empty() || tip.to_lowercase().contains(&a.to_lowercase()) => a,
+            _ if tip.is_empty() => tr("App in the background").into(),
+            _ => tip.into(),
+        }
+    }
+    /// Whether that icon has a place on the bar, and what changes it.
+    pub fn icon_seat(&self, i: usize) -> (bool, Act) {
+        let key = &self.tray[i].pin_key;
+        match self.behind(&self.tray[i]).filter(|id| self.seats().contains(&Seat::App(id.clone()))) {
+            // The app is there by itself, without this icon.
+            Some(id) => (true, Act::Keep(id, false)),
+            None => (self.cfg.bar.tray_pins.contains(key), crate::views::toggle_pin(key.clone())),
+        }
+    }
+    /// What the page shows: what runs in the background first, if it is about the tray icons, and each thing once.
+    pub fn tiles(&self) -> Vec<(Option<Head>, Vec<Tile>)> {
+        let q = self.draft(Field::Apps).trim();
+        let mut icons = vec![];
+        if self.add.tray && (self.add.view == View::All || !q.is_empty()) {
+            let own = |id: &String| ALWAYS.iter().any(|k| k.id == id);
+            icons = (0..self.tray.len()).filter(|i| self.tray[*i].available() && !self.behind(&self.tray[*i]).is_some_and(|id| own(&id))).collect();
+            icons.retain(|i| q.is_empty() || smooth_core::search::score(q, &self.tray_name(*i)).is_some());
+        }
+        let there: Vec<String> = icons.iter().filter_map(|i| self.behind(&self.tray[*i])).collect();
+        let mut v = vec![(None, icons.into_iter().map(Tile::Icon).collect::<Vec<_>>())];
+        v.extend(self.shelves().into_iter().map(|(h, l)| (Some(h), l.into_iter().filter(|i| !there.contains(&self.apps[*i].id)).map(Tile::App).collect())));
+        v.retain(|x| !x.1.is_empty());
+        v
     }
     pub fn seat_name(&self, id: &str) -> String {
         crate::here::by_id(id).map_or_else(|| self.app_name(id), |k| k.name.into())
@@ -160,17 +204,26 @@ impl App {
     pub fn adding(&self) -> bool {
         self.panel() == Some(&What::Add)
     }
-    /// The same for the group that is chosen on the page. An app is in one of them.
+    /// The same on the page, where it is about the group that is open there. The other one stays as it is.
     pub fn place(&mut self, id: &str, on: bool) {
-        if !(self.adding() && self.st.add.tray) {
+        // Its menu takes something off wherever it is.
+        if !self.adding() || !on && !self.st.chosen(id) {
             return self.put_on_bar(id, on);
         }
-        self.seat(id, on);
-        if on && self.st.pins().iter().any(|p| p == id) {
-            let mut v = self.st.pins().to_vec();
-            v.retain(|p| p != id);
-            self.set(|c| c.bar.pins = Some(v));
+        if self.st.add.tray {
+            return self.seat(id, on);
         }
+        let mut v = self.st.pins().to_vec();
+        v.retain(|p| p != id);
+        if on {
+            v.push(id.to_string());
+        }
+        self.set(|c| {
+            if on {
+                c.bar.hidden_apps.retain(|h| h != id);
+            }
+            c.bar.pins = Some(v);
+        });
     }
     pub fn put_on_bar(&mut self, id: &str, on: bool) {
         if on == self.st.on_bar(id) {
@@ -332,10 +385,12 @@ impl App {
         if self.st.draft(Field::Apps).trim().is_empty() {
             return;
         }
-        if let Some(id) = self.st.shelves().first().and_then(|s| s.1.first()).map(|i| self.st.apps[*i].id.clone()) {
-            let on = !self.st.on_bar(&id);
-            self.put_on_bar(&id, on);
-        }
+        let act = match self.st.tiles().first().and_then(|s| s.1.first()) {
+            Some(Tile::App(i)) => Act::OnBar(self.st.apps[*i].id.clone(), !self.st.chosen(&self.st.apps[*i].id)),
+            Some(Tile::Icon(i)) => self.st.icon_seat(*i).1,
+            None => return,
+        };
+        self.act(act, self.keyboard());
     }
     pub fn dropped_on_page(&mut self, files: Vec<String>, text: Option<String>) {
         self.st.add.over = false;
@@ -427,6 +482,35 @@ mod tests {
         st.cfg.bar.tray_apps.insert("app:talk:1".into(), "com.talk.Talk".into());
         assert!(st.kept("com.talk.Talk"));
         assert_eq!(st.resting(), ["com.talk.Talk", claude, "Paint"]);
+    }
+    #[test]
+    fn the_page_shows_what_runs_in_the_background_once_and_each_group_by_itself() {
+        let mut st = state();
+        let mut icon = |key: &str, tip: &str, exe: &str| {
+            let mut i = os::tray::Icon::default();
+            (i.pin_key, i.tip, i.exe) = (key.into(), tip.into(), exe.into());
+            i.image = Some(os::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
+            st.tray.push(i);
+        };
+        icon("app:notes:1", "Notes\r\n3 new", r"C:\P\Notes.exe");
+        icon("guid:1", "Left 80%\nCase 20%", "");
+        icon("guid:2", "", "");
+        let names = |st: &State| (0..3).map(|i| st.tray_name(i)).collect::<Vec<_>>();
+        assert_eq!(names(&st), ["Notes", "Left 80%", "App in the background"]);
+        let all = |st: &State| st.tiles().into_iter().flat_map(|s| s.1).collect::<Vec<_>>();
+        assert!(all(&st).iter().all(|t| matches!(t, Tile::App(_))), "nothing of it among the app icons");
+        st.cfg.bar.pins = Some(vec!["Notes".into()]);
+        assert!(st.chosen("Notes") && !st.chosen("Paint"));
+        st.add.tray = true;
+        assert!(!st.chosen("Notes"), "the other group is a different matter");
+        assert_eq!(all(&st), [Tile::Icon(0), Tile::Icon(1), Tile::Icon(2), Tile::App(1)]);
+        assert!(!st.icon_seat(0).0);
+        // Kept by itself: its icon counts as chosen, and gives up that place.
+        st.cfg.bar.tray_pins.push("keep:Notes".into());
+        st.cfg.bar.seat_tray();
+        assert!(st.icon_seat(0).0 && matches!(st.icon_seat(0).1, Act::Keep(_, false)));
+        st.drafts.insert(Field::Apps, TextBox::new("left"));
+        assert_eq!(all(&st), [Tile::Icon(1)]);
     }
     #[test]
     fn added_ones_are_in_the_list_once() {
