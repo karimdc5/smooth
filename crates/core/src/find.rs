@@ -590,7 +590,9 @@ impl<'a> List<'a> {
             let new = [(DAY, 50), (7 * DAY, 40), (30 * DAY, 25), (365 * DAY, 10)].iter().find(|x| age < x.0).map_or(0, |x| x.1);
             let place = [60, 0, -300, -350][rank as usize];
             let known = if used.is_empty() { 0 } else { used.get(&hash(&name.low)).copied().unwrap_or(0) };
-            let score = sum * 7 / 10 - (name.low.len() as i32).min(120) / 4 + new + place + known + folder as i32 * 15;
+            // Of those that only have the kind or the day in common, the newest is the best.
+            let long = if named { (name.low.len() as i32).min(120) / 4 } else { 0 };
+            let score = sum * 7 / 10 - long + new + place + known + folder as i32 * 15;
             out.push((score, time, i as u32));
         }
         out

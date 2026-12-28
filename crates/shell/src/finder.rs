@@ -192,8 +192,12 @@ pub fn refresh(care: Care) -> bool {
     }
     new
 }
-/// The same, but wait for it no longer than this. It goes on by itself then.
+/// What Windows says at once, and what has to be looked for, but wait for that no longer than this. It goes on by itself then.
 pub fn refresh_for(time: Duration) {
+    // Without a list yet, this would be the long way.
+    if with(|_| ()).is_some() {
+        refresh(Care::Glance);
+    }
     let (tx, rx) = std::sync::mpsc::channel();
     util::thread("names", move || {
         refresh(Care::Look);

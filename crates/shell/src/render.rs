@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
-/// `what out.png [light] [pl] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb]`; with an accent the
+/// `what out.png [light] [pl] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb]`, and `[find=words]` for `search`; with an accent the
 /// picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -70,6 +70,9 @@ pub fn run(args: &[String]) -> Result<()> {
             eprintln!("unknown view: {name}");
             std::process::exit(2);
         };
+        if let Some(q) = val("find") {
+            look_for(&mut st, q);
+        }
         if let Some(n) = val("turns").and_then(|n| n.parse::<usize>().ok()) {
             return pace(&gfx, &mut st, &list, scale, n);
         }
@@ -88,6 +91,16 @@ pub fn run(args: &[String]) -> Result<()> {
     }
 }
 
+fn look_for(st: &mut State, words: &str) {
+    st.drafts.insert(Field::Search, TextBox::new(words));
+    (st.results, st.selected) = (crate::search::results(st, words), 0);
+    // Made-up files, never those of whoever makes the picture.
+    if std::env::var_os("SMOOTH_DISK").is_some() {
+        st.now = os::util::local_now();
+        crate::finder::refresh(crate::finder::Care::Whole);
+        crate::search::put_files(st, &crate::finder::search(words, 60).unwrap_or_default());
+    }
+}
 fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
@@ -455,14 +468,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 st.switch.truncate(6);
             }
             ("search", _) if !value.is_empty() => {
-                st.drafts.insert(Field::Search, TextBox::new(value));
-                st.results = crate::search::results(&st, value);
-                st.selected = 0;
-                // Made-up files, never those of whoever makes the picture.
-                if std::env::var_os("SMOOTH_DISK").is_some() {
-                    crate::finder::refresh(crate::finder::Care::Whole);
-                    crate::search::put_files(&mut st, &crate::finder::search(value, 60).unwrap_or_default());
-                }
+                look_for(&mut st, value);
             }
             _ => {}
         }

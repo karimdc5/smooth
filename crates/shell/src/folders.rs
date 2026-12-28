@@ -194,7 +194,7 @@ pub fn found(reach: &Reach, order: &Order, question: &str, room: usize) -> (Stri
     const TIME: Duration = Duration::from_secs(7);
     let since = Instant::now();
     // What was saved a minute ago counts too.
-    finder::refresh_for(Duration::from_secs(4));
+    finder::refresh_for(Duration::from_millis(1500));
     let all = load(reach);
     let mut names = by_name(&all, order);
     names.truncate(80);
@@ -328,6 +328,21 @@ mod tests {
         let names = |w: &str, e: Vec<&'static str>| by_name(&all, &Order { words: w.into(), endings: e, newest: false }).iter().map(|n| all[n.1].name().to_string()).collect::<Vec<_>>();
         assert_eq!(names("resume cv", vec![]), ["Sam_Resume_2026.docx", "MyResume.pdf"]);
         assert_eq!((names("lisbon", endings("picture")), names("art", vec![]).len()), (vec!["IMG_1.jpg".to_string()], 0));
+    }
+    /// How many he knows, and how long it takes to say so. Numbers only. `SMOOTH_HOME`: where the list is.
+    #[test]
+    #[ignore]
+    fn how_long_it_takes() {
+        let reach = Reach { on: true, ..Default::default() };
+        let since = Instant::now();
+        finder::refresh_for(Duration::from_millis(1500));
+        let fresh = since.elapsed();
+        let all = load(&reach);
+        println!("up to date in {fresh:?}, {} files in {:?}, of which {} can be read and {} are away", all.len(), since.elapsed() - fresh, all.iter().filter(|s| s.readable()).count(), all.iter().filter(|s| s.away).count());
+        for h in smooth_platform::apps::homes() {
+            let kind = h.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            println!("  {kind}: {}", all.iter().filter(|s| Path::new(&s.path).starts_with(&h)).count());
+        }
     }
     #[test]
     fn which_file_it_was() {
