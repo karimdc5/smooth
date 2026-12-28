@@ -19,7 +19,7 @@ fn tray_label(st: &State, i: usize) -> String {
     let tip = &st.tray[i].tip;
     if tip.is_empty() {
         // Some leave theirs without a name.
-        crate::here::of_tray(&st.tray[i].pin_key).map_or(tr("App in the background"), |k| k.name).to_string()
+        st.behind(&st.tray[i]).map_or(tr("App in the background").into(), |id| st.app_name(&id))
     } else {
         tip.replace(['\r', '\n'], " ")
     }
@@ -41,6 +41,25 @@ pub(super) fn tray_spot(ui: &mut Ui, i: usize, q: Rect) {
     s.alt = Act::TrayMenu(i);
     s.tip = Some(tip);
 }
+/// The real logo of the app a tray icon belongs to, so that one finds it whatever the app has put on that icon at the
+/// moment. If there is something on it, such as a call or a message, a small light has its colour.
+fn logo(ui: &mut Ui, i: usize, r: Rect) {
+    let st = ui.st;
+    let key = st.behind(&st.tray[i]);
+    let Some(b) = key.and_then(|k| st.icon(&k)) else { return ui.picture(&IconRef::File(format!("tray:{i}")), r.center(16.0, 16.0)) };
+    if !ui.p.sees(r) {
+        return;
+    }
+    let r = r.center(LOGO, LOGO);
+    ui.p.image_fit(&b, r, 1.0);
+    if let Some(c) = st.tray[i].image.as_ref().and_then(|p| smooth_core::color::signal(&b.bgra, &p.bgra)) {
+        let (x, y) = (r.right() - 2.0, r.bottom() - 2.0);
+        ui.p.circle(x, y, 5.5, ui.c.solid);
+        ui.p.circle(x, y, 4.0, smooth_core::color::vivid(c));
+    }
+}
+const LOGO: f32 = 20.0;
+
 fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
     st.screens.iter().find(|s| s.monitor == ctx.monitor)
 }
@@ -378,7 +397,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 }));
                 ui.toggle(r, 12.0, 13.0, k.on_bar(&st.cfg.bar.tray_pins), k.name, toggle);
                 let mut row = r.inset(12.0, 0.0);
-                ui.picture(&IconRef::App(k.id.into()), row.cut_left(22.0).center(16.0, 16.0));
+                ui.picture(&IconRef::App(k.id.into()), row.cut_left(22.0).center(LOGO, LOGO));
                 row.cut_left(10.0);
                 row.cut_right(54.0);
                 ui.text(k.name, row, 13.0, 500, c.text);
@@ -391,7 +410,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 ui.p.fill(r, 13.0, c.card);
                 ui.toggle(r, 12.0, 13.0, on, &label, toggle_pin(key));
                 let mut row = r.inset(12.0, 0.0);
-                ui.picture(&IconRef::File(format!("tray:{i}")), row.cut_left(22.0).center(16.0, 16.0));
+                logo(ui, i, row.cut_left(22.0));
                 row.cut_left(10.0);
                 row.cut_right(54.0);
                 ui.text(&label, row, 13.0, 500, c.text);

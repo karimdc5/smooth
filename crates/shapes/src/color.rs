@@ -101,6 +101,31 @@ pub fn accent(rgba: &[u8]) -> Option<Color> {
     Some(vivid(c))
 }
 
+/// A colour that `now` has and `usual` has not: the red of something unread or the green of a call, which programs
+/// put on their small icons. Both are premultiplied BGRA. `None` if they only differ in shape or are grey.
+pub fn signal(usual: &[u8], now: &[u8]) -> Option<Color> {
+    // How much of a picture each hue covers, and what it looks like there.
+    let hues = |px: &[u8]| {
+        let (mut share, mut sum, mut n) = ([0f32; 36], [(0f32, 0f32, 0f32); 36], 0f32);
+        for p in px.as_chunks::<4>().0.iter().filter(|p| p[3] > 128) {
+            let v = |i: usize| (p[i] as f32 / p[3] as f32).min(1.0);
+            let c = Color { r: v(2), g: v(1), b: v(0), a: 1.0 };
+            let (h, s, l) = c.hsl();
+            n += 1.0;
+            if s > 0.45 && (0.2..0.85).contains(&l) {
+                let i = (h / 10.0) as usize % 36;
+                share[i] += 1.0;
+                sum[i] = (sum[i].0 + c.r, sum[i].1 + c.g, sum[i].2 + c.b);
+            }
+        }
+        (share.map(|s| s / n.max(1.0)), share, sum)
+    };
+    let around = |v: &[f32; 36], i: usize, reach: usize| (0..=reach * 2).map(|k| v[(i + 36 + k - reach) % 36]).sum::<f32>();
+    let ((had, ..), (has, count, sum)) = (hues(usual), hues(now));
+    let i = (0..36).filter(|&i| around(&has, i, 1) >= 0.02 && around(&had, i, 4) < 0.01).max_by(|&a, &b| has[a].total_cmp(&has[b]))?;
+    (count[i] > 0.0).then(|| Color { r: sum[i].0 / count[i], g: sum[i].1 / count[i], b: sum[i].2 / count[i], a: 1.0 })
+}
+
 /// Same hue, in the range where it works as an accent on dark and light glass.
 pub fn vivid(c: Color) -> Color {
     let (h, s, l) = c.hsl();
@@ -232,6 +257,18 @@ mod tests {
         assert!(!(20.0..=330.0).contains(&h), "{h}");
         assert_eq!(accent(&img(0x404040, 100)), None);
         assert_eq!(accent(&[]), None);
+    }
+    #[test]
+    fn a_signal_is_a_colour_the_logo_does_not_have() {
+        let img = |parts: &[(u32, usize)]| parts.iter().flat_map(|(hex, n)| [*hex as u8, (hex >> 8) as u8, (hex >> 16) as u8, 255].repeat(*n)).collect::<Vec<u8>>();
+        let logo = img(&[(0x5865f2, 700), (0xffffff, 300)]);
+        // In a call: a dark disc with a green ring. Something unread: the logo with a red dot.
+        let hue = |now: &[(u32, usize)]| signal(&logo, &img(now)).map(|c| c.hsl().0 as u32);
+        assert!(hue(&[(0x202225, 180), (0x23a55a, 60)]).is_some_and(|h| (120..160).contains(&h)));
+        assert!(hue(&[(0x5865f2, 160), (0xffffff, 60), (0xed4245, 20)]).is_some_and(|h| h > 340));
+        assert_eq!(hue(&[(0x4752c4, 200), (0xffffff, 40)]), None, "the same blue, a little darker");
+        assert_eq!(hue(&[(0xffffff, 200), (0x303030, 40)]), None, "a grey icon is only another style");
+        assert_eq!((signal(&[], &[]), signal(&logo, &[])), (None, None));
     }
     #[test]
     fn text_is_readable_on_every_accent() {

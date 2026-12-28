@@ -88,6 +88,9 @@ pub fn run(args: &[String]) -> Result<()> {
     }
 }
 
+/// A program that is on every Windows and none of its parts.
+const CALLER: &str = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
+
 fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
@@ -314,6 +317,23 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 st.tray.push(icon);
                 if matches!(i, 0 | 2 | 3) {
                     st.cfg.bar.toggle_tray_pin(id);
+                }
+            }
+            if name == "tray-pins" {
+                // One whose own icon shows a call at the moment: a dark disc with a green ring.
+                let mut icon = os::tray::Icon::default();
+                (icon.tip, icon.pin_key, icon.exe) = ("Voice chat".into(), "app:voice:1".into(), CALLER.into());
+                let ring = |x: i32, y: i32| match ((x * 2 - 31) as f32).hypot((y * 2 - 31) as f32) {
+                    d if d > 31.0 => [0, 0, 0, 0],
+                    d if d > 22.0 => [0x5a, 0xa5, 0x23, 255],
+                    _ => [0x25, 0x22, 0x20, 255],
+                };
+                icon.image = Some(Arc::new(Pixels { w: 32, h: 32, bgra: (0..1024).flat_map(|i| ring(i % 32, i / 32)).collect() }));
+                st.tray.insert(1, icon);
+                let mut icons = st.icons.borrow_mut();
+                for i in (1..st.tray.len()).rev() {
+                    let b = st.tray[i].image.as_ref().map(|p| Bitmap::new(p.w, p.h, p.bgra.clone()));
+                    icons.insert(format!("tray:{i}"), b);
                 }
             }
             match name {

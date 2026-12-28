@@ -663,6 +663,21 @@ impl State {
     pub fn app(&self, id: &str) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.id == id)
     }
+    /// The app or program a tray icon belongs to, as a key for its real picture. Parts of Windows have none: they all
+    /// belong to Explorer or the like, and their own icon says more.
+    pub fn behind(&self, i: &os::tray::Icon) -> Option<String> {
+        if let Some(k) = crate::here::of_tray(&i.pin_key) {
+            return Some(k.id.into());
+        }
+        let exe = i.exe.to_lowercase();
+        let windows = std::env::var("SystemRoot").unwrap_or_default().to_lowercase() + "\\";
+        if exe.is_empty() || exe.starts_with(&windows) {
+            return None;
+        }
+        let inside = |place: &str| !place.is_empty() && exe.strip_prefix(&place.to_lowercase()).is_some_and(|r| r.starts_with('\\'));
+        let app = self.apps.iter().find(|a| a.target.to_lowercase() == exe).or_else(|| self.apps.iter().find(|a| a.id.contains('!') && inside(&a.place)));
+        Some(app.map_or(i.exe.clone(), |a| a.id.clone()))
+    }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
     }
