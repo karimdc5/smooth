@@ -5,8 +5,9 @@ use std::fmt;
 
 /// Where releases come from. Not the project this one is based on: its releases have no Rogue, and would replace him.
 pub const REPO: &str = "karimdc5/smooth";
-/// The file of a release that is the program.
-const FILE: &str = "smooth.exe";
+/// The file of a release that is the program. Not `smooth.exe`: copies up to 2026.12.1 look for that one, and would put it in the
+/// place of a program whose code was changed. A release without it is none to them.
+const FILE: &str = "smooth-x64.exe";
 /// Nothing this program has a reason to be bigger than.
 pub const LARGEST: u64 = 64 << 20;
 
@@ -178,9 +179,9 @@ mod tests {
             "tag_name": "v0.3.0", "draft": false, "prerelease": false, "html_url": "https://github.com/karimdc5/smooth/releases/tag/v0.3.0",
             "body": "## New\r\n\r\n- **Updates** from the [program](https://x.y/z) itself,\r\n  with `notes`\r\n* Second\r\n\r\nThanks!\r\n",
             "assets": [{
-                "name": "smooth.exe", "size": 3000000, "digest": "sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD",
+                "name": "smooth-x64.exe", "size": 3000000, "digest": "sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD",
                 "url": "https://api.github.com/repos/karimdc5/smooth/releases/assets/1",
-                "browser_download_url": "https://github.com/karimdc5/smooth/releases/download/v0.3.0/smooth.exe",
+                "browser_download_url": "https://github.com/karimdc5/smooth/releases/download/v0.3.0/smooth-x64.exe",
             }],
         });
         change(&mut v);
@@ -209,11 +210,12 @@ mod tests {
     fn not_a_release() {
         assert_eq!(answer(|v| v["prerelease"] = true.into()), None);
         assert_eq!(answer(|v| v["assets"][0]["name"] = "smooth-arm64.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["name"] = "smooth.exe".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["digest"] = Value::Null), None);
         assert_eq!(answer(|v| v["assets"][0]["digest"] = "sha256:12".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["size"] = (1u64 << 40).into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/karimdc5/smooth-shell/releases/download/v0.3.0/smooth.exe".into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/karimdc5/smooth/releases/download/v0.3.0/smooth.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/karimdc5/smooth-shell/releases/download/v0.3.0/smooth-x64.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/karimdc5/smooth/releases/download/v0.3.0/smooth-x64.exe".into()), None);
         assert_eq!(read(r#"{"message": "Not Found"}"#), None);
     }
     #[test]

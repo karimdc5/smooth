@@ -249,7 +249,7 @@ even if a click got through; they get a text for Claude that merges the new vers
 What people have set up has to survive every version. `core/tests/kept` has the files of a copy in which every setting is changed, and a test that
 nothing of it is lost. Every setting is written to `config.toml`, not only changed ones, so another default does not reach anybody who already has a file.
 
-A release counts if it is neither a draft nor a preview, its number is higher, and it has a file `smooth.exe` in this repository with a
+A release counts if it is neither a draft nor a preview, its number is higher, and it has a file `smooth-x64.exe` in this repository with a
 SHA-256 sum. The sum is the one GitHub works out for every uploaded file, and nothing is run before it matches. It guards against a broken download, not
 against somebody who can publish releases here; that would take a signature. A build is a preview at first, so that it can be tried before anyone
 is offered it, and the same file is then published: see “Making a release” in [CONTRIBUTING.md](../CONTRIBUTING.md).
@@ -264,6 +264,9 @@ A running program cannot be overwritten, but it can be renamed. So:
 4. The new copy deletes `smooth.old.exe` once that is over.
 
 So two things have to stay as they are, because older versions rely on them: the name of the file in a release, and the answer to `--version`.
+
+The name was changed once, on purpose. Copies up to 2026.12.1 look for `smooth.exe` and cannot tell whether their code was changed, so no release has a
+file of that name, and to them there is nothing new.
 
 GitHub answers “not found” for a repository that is not public. In that case Smooth asks `gh`, GitHub's own command line tool, if it is installed;
 it signs in by itself, and Smooth never sees a token.

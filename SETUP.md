@@ -161,7 +161,8 @@ as the model has to be read from the disk.
 
 *Update now* puts a finished program in the place of the one that runs. The code in the folder stays as it is, but changes to it, such as support for
 another headset, would be gone from the bar until it is built again. So a copy that knows it was built from changed code has *Copy for Claude* there
-instead. **Version 2026.12.1 and older do not know it and offer *Update now* all the same: tell the user not to press it.**
+instead. **Version 2026.12.1 and older do not know it, and are therefore told of no newer version.** For them this is the way to get one, whether the
+code was changed or not; from then on Smooth tells by itself. If such a copy still offers *Update now* for 2026.12.1, tell the user not to press it.
 
 To bring a new version in and lose nothing:
 
@@ -172,7 +173,7 @@ To bring a new version in and lose nothing:
    files that belong to them, and commit. Without a name in git, use one for this folder only: `git config user.name "me"` and
    `git config user.email "me@localhost"`. Push nothing unless the user asks.
 3. Look at `git remote -v`. One has to be `https://github.com/karimdc5/smooth`; it is called `origin` here. If none is, add it as `smooth`.
-4. Fetch and merge, with the version Smooth told of:
+4. Fetch and merge, with the version Smooth told of, or the newest one on https://github.com/karimdc5/smooth/releases:
 
    ```powershell
    git fetch origin main tag v2026.12.2

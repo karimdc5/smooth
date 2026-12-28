@@ -17,4 +17,8 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           v=${TAG#publish-}
+          # Copies up to 2026.12.1 look for `smooth.exe`, and would put it in the place of code that somebody changed.
+          files=$(gh release view "${v%%-*}" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          grep -qx smooth-x64.exe <<< "$files"
+          if grep -qx smooth.exe <<< "$files"; then exit 1; fi
           gh release edit "${v%%-*}" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest

@@ -41,7 +41,9 @@ jobs:
         run: |
           bash tools/licences.sh > THIRD-PARTY-LICENCES.txt
           git archive --format=zip --prefix="smooth-${TAG#v}/" -o "smooth-${TAG#v}-source.zip" HEAD
-      # Running copies look for a file of this name, and compare it with the sum GitHub keeps.
+      # Running copies look for a file of this name, and compare it with the sum GitHub keeps. There must be no `smooth.exe`:
+      # copies up to 2026.12.1 would take that one, even in the place of code that somebody changed.
+      - run: cp target/release/smooth.exe smooth-x64.exe
       - run: >-
-          gh release create "$TAG" target/release/smooth.exe LICENSE THIRD-PARTY-LICENCES.txt "smooth-${TAG#v}-source.zip"
+          gh release create "$TAG" smooth-x64.exe LICENSE THIRD-PARTY-LICENCES.txt "smooth-${TAG#v}-source.zip"
           --verify-tag --prerelease --title "Smooth ${TAG#v}" --notes-file notes.md

@@ -5,10 +5,11 @@ those who use Smooth: what they will notice, in plain words.
 
 ## 2026.12.2
 
-### Before you update
+### If you have 2026.12.1 or older
 
-- Did you or your Claude change the code of Smooth, for example for your headset? Then do not press Update now, because this version would take the
-  place of yours on the bar. Ask your Claude to read "When the code was changed" in SETUP.md. It brings this version in and keeps your changes.
+- Your copy does not tell you about this version, because it could not notice changes you made to its code, for example for your headset, and would
+  replace them. Ask your Claude to read "When the code was changed" in SETUP.md. It brings this version in and keeps your changes. From then on
+  Smooth tells you by itself.
 
 ### New
 

@@ -139,7 +139,8 @@ again. Nothing is installed without that click: *Later* leaves it for another ti
 switch to stop looking. Settings, pins, chats and what Rogue remembers stay as they are.
 
 If you have changed the code, a new version does not replace yours. Smooth then has a message for your Claude, which brings the new version in and keeps
-your changes: see [SETUP.md](SETUP.md#when-the-code-was-changed). **Versions up to 2026.12.1 do not notice that yet**, so do not press *Update now* there.
+your changes: see [SETUP.md](SETUP.md#when-the-code-was-changed). **Copies up to 2026.12.1 cannot notice that**, so they are not
+told of newer versions. The same page brings them up to date, once.
 
 ## What it costs
 

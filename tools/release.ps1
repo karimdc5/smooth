@@ -54,7 +54,8 @@ switch ($Step) {
     }
     'check' {
         $r = Get-Api "releases/tags/$tag"; if (-not $r) { throw "$tag has not been built" }
-        $file = $r.assets | Where-Object name -eq 'smooth.exe'
+        $file = $r.assets | Where-Object name -eq 'smooth-x64.exe'
+        if (-not $file -or ($r.assets | Where-Object name -eq 'smooth.exe')) { throw 'It needs a smooth-x64.exe and no smooth.exe, or copies that cannot tell changed code would take it' }
         $dir = Join-Path $env:TEMP "smooth-$version-$(Get-Random)"
         New-Item -ItemType Directory $dir | Out-Null
         $exe = "$dir\smooth.exe"
@@ -81,6 +82,8 @@ switch ($Step) {
         "The file is $exe. Try it with --try, and update an older copy to it, before you publish."
     }
     'publish' {
+        # Its file has the name that copies look for which cannot tell whether their code was changed.
+        if ([version]$Version -le [version]'2026.12.1') { throw "$Version must not go out again. Make a newer one" }
         # One that was taken back cannot be seen without signing in, but its tag tells.
         git fetch -q origin --tags
         $r = Get-Api "releases/tags/$tag"; if (-not $r -and -not (git tag --list "hold-$tag" "hold-$tag-*")) { throw "$tag has not been built" }
