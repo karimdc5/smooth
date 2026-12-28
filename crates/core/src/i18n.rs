@@ -88,6 +88,18 @@ pub fn long_date(d: crate::date::Date) -> String {
     }
 }
 
+/// A day in the past in as few letters as can be: `Yesterday`, `Monday`, `24 Dec`, `Mar 2024`.
+pub fn short_past(d: crate::date::Date, today: crate::date::Date) -> String {
+    let month = month(d.m).chars().take(3).collect::<String>();
+    match today.days() - d.days() {
+        0 => tr("Today").into(),
+        1 => tr("Yesterday").into(),
+        2..7 => capital(weekday(d.weekday())),
+        _ if d.y == today.y => format!("{} {}", d.d, if polish() { month.to_lowercase() } else { month }),
+        _ => format!("{} {}", if polish() { month.to_lowercase() } else { month }, d.y),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

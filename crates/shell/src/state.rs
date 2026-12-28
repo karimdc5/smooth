@@ -367,6 +367,8 @@ pub struct Hit {
     /// Further things to do: glyph, name, action.
     pub more: Vec<(char, &'static str, Act)>,
     pub score: i32,
+    /// When a file was last changed, on the clock of the user; 0 for everything else.
+    pub time: i64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -584,6 +586,8 @@ pub struct State {
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
+    /// The first of them in sight.
+    pub first: usize,
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
     pub sort: Sort,
@@ -679,6 +683,7 @@ impl State {
             drafts: Default::default(),
             field: None,
             results: vec![],
+            first: 0,
             clips: vec![],
             sort: Sort::All,
             selected: 0,

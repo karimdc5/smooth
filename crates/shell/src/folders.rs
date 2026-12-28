@@ -1,5 +1,6 @@
 //! The files on this computer, for Rogue: where they are, by name, and what is in the few that a question needs.
 //! They are only read, and only once a question calls for them; what was read is forgotten a few minutes later.
+use crate::finder::{self, Care};
 use crate::jobs::{Link, Msg};
 use crate::papers;
 use smooth_core::date::Date;
@@ -7,9 +8,7 @@ use smooth_core::library::{Doc, Library};
 use smooth_core::talks::{parts, stems};
 use smooth_platform::util::{self, thread};
 use std::collections::{HashMap, HashSet};
-use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -18,9 +17,6 @@ const PAPERS: [&str; 13] = ["pdf", "docx", "docm", "xlsx", "xlsm", "pptx", "pptm
 const PLAIN: [&str; 6] = ["txt", "md", "markdown", "csv", "tsv", "org"];
 /// These are only found by their names.
 const OTHERS: [&str; 26] = ["doc", "xls", "ppt", "rtf", "odt", "ods", "odp", "epub", "pages", "jpg", "jpeg", "png", "heic", "gif", "webp", "mp4", "mov", "mkv", "avi", "mp3", "wav", "flac", "m4a", "zip", "rar", "7z"];
-/// So many files are known by name, and so many folders are looked into.
-const MOST: usize = 300_000;
-const FOLDERS: usize = 400_000;
 /// Text files that are larger were written by a program.
 const HEAVY: u64 = 2 << 20;
 const HEAVIEST: u64 = 30 << 20;
@@ -73,9 +69,9 @@ fn is_secret(name: &str) -> bool {
     SECRET.iter().any(|s| plain.contains(s))
 }
 /// Whether a file may be shown, going by its path. Whatever says where it is has to come by here.
-fn allowed(path: &str, reach: &Reach) -> bool {
+fn allowed(path: &str, reach: &Reach, roots: &[PathBuf]) -> bool {
     let p = Path::new(path);
-    let base = roots().into_iter().find(|r| p.starts_with(r));
+    let base = roots.iter().find(|r| p.starts_with(r));
     let inner = base.as_ref().and_then(|b| p.strip_prefix(b).ok()).unwrap_or(p);
     let dirs = inner.parent().into_iter().flat_map(|d| d.components()).map(|c| c.as_os_str().to_string_lossy().to_lowercase());
     let spared = |s: &String| {
@@ -95,109 +91,35 @@ fn roots() -> Vec<PathBuf> {
         _ => smooth_platform::stats::fixed().into_iter().map(|d| format!("{d}:\\").into()).collect(),
     }
 }
-/// Where people keep things, which is looked at first.
-fn home() -> Vec<PathBuf> {
-    let Some(h) = std::env::var_os("USERPROFILE").map(PathBuf::from).filter(|_| std::env::var_os("SMOOTH_DISK").is_none()) else { return roots() };
-    ["Desktop", "Documents", "Downloads", "OneDrive"].iter().map(|d| h.join(d)).filter(|d| d.is_dir()).collect()
-}
-/// The files in there, without opening any of them. `on` hears how many there are and returns whether to go on.
-fn walk(from: Vec<PathBuf>, reach: &Reach, mut on: impl FnMut(usize) -> bool) -> Vec<Seen> {
-    const HIDDEN: u32 = 0x2 | 0x4;
-    const AWAY: u32 = 0x1000 | 0x40000 | 0x400000;
-    let (mut out, mut dirs) = (vec![], 0);
-    let ours = util::data_dir();
-    let mut been: HashSet<PathBuf> = HashSet::new();
-    // Broad before deep, as what is far down is rarely what anybody means.
-    let mut next: std::collections::VecDeque<PathBuf> = from.into();
-    while let Some(dir) = next.pop_front() {
-        dirs += 1;
-        if dirs > FOLDERS || out.len() >= MOST || !on(out.len()) {
-            break;
-        }
-        if dir.starts_with(&ours) || reach.spared.iter().any(|s| dir.starts_with(s)) || !been.insert(dir.clone()) {
-            continue;
-        }
-        let all: Vec<_> = std::fs::read_dir(&dir).into_iter().flatten().flatten().filter_map(|f| Some((f.file_name().to_string_lossy().into_owned(), f.metadata().ok()?, f))).collect();
+/// The files he may know of. Those in the list that Start searches, too, but by his own rules.
+fn load(reach: &Reach) -> Vec<Seen> {
+    let wanted = |name: &str, code: bool| {
+        let low = name.to_lowercase();
+        let e = low.rsplit_once('.').map_or("", |e| e.1);
         // The notes in there are about a program.
-        let code = all.iter().any(|f| f.0 == ".git");
-        for (name, m, f) in all {
-            let low = name.to_lowercase();
-            if low.starts_with(['.', '~']) || m.file_attributes() & HIDDEN != 0 || m.is_symlink() {
-                continue;
-            }
-            if m.is_dir() {
-                if !no_go(&low) && !(code && ["src", "build", "dist", "lib", "bin"].contains(&&low[..])) {
-                    next.push_back(f.path());
-                }
-                continue;
-            }
-            let e = low.rsplit_once('.').map_or("", |e| e.1);
-            if !PAPERS.contains(&e) && !OTHERS.contains(&e) || code && PLAIN.contains(&e) || is_secret(&low) {
-                continue;
-            }
-            out.push(Seen { path: f.path().to_string_lossy().into_owned(), time: (m.last_write_time() / 10_000_000) as i64 - 11_644_473_600, size: m.len(), away: m.file_attributes() & AWAY != 0 });
-        }
-    }
-    out
-}
-
-/// The list of what is where: a file in each line. Only names, nothing of what is in them.
-fn place() -> PathBuf {
-    util::data_dir().join("files.txt")
-}
-fn load() -> Vec<Seen> {
-    let line = |l: &str| {
-        let mut p = l.splitn(4, '\t');
-        let (time, size, away) = (p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()? == "1");
-        Some(Seen { time, size, away, path: p.next()?.into() })
+        (PAPERS.contains(&e) || OTHERS.contains(&e)) && !(code && PLAIN.contains(&e)) && !is_secret(&low)
     };
-    std::fs::read_to_string(place()).unwrap_or_default().lines().filter_map(line).collect()
-}
-fn save(all: &[Seen]) {
-    let text: String = all.iter().map(|s| format!("{}\t{}\t{}\t{}\n", s.time, s.size, s.away as u8, s.path)).collect();
-    let new = place().with_extension("new");
-    if std::fs::write(&new, text).is_ok() {
-        let _ = std::fs::rename(new, place());
-    }
+    let all = finder::files(wanted).into_iter().map(|f| Seen { path: f.path, time: f.time, size: f.size as u64, away: f.away });
+    let roots = roots();
+    all.filter(|s| allowed(&s.path, reach, &roots)).collect()
 }
 
-/// Look anew where everything is, in the background, unless that was done lately. `now`: do it in any case.
-/// How it goes arrives as `Msg::Library`.
+/// Look what has changed, in the background. `now`: also where Windows does not say so. How many files he knows then
+/// arrives as `Msg::Library`.
 pub fn read(link: &Link, reach: &Reach, now: bool) {
-    const OLD: Duration = Duration::from_secs(1800);
-    static WORK: Mutex<()> = Mutex::new(());
-    static AGAIN: AtomicBool = AtomicBool::new(false);
     let (link, reach) = (link.clone(), reach.clone());
-    AGAIN.store(now, SeqCst);
     thread("files", move || {
-        let _one = WORK.lock().unwrap_or_else(|e| e.into_inner());
-        let now = AGAIN.swap(false, SeqCst) || now;
-        // From the version that kept the words of files.
-        let _ = std::fs::remove_file(util::data_dir().join("library.json"));
+        // From earlier versions.
+        for old in ["library.json", "files.txt"] {
+            let _ = std::fs::remove_file(util::data_dir().join(old));
+        }
         if !reach.on {
-            let _ = std::fs::remove_file(place());
             forget();
             return link.send(Msg::Library(Stand::default()));
         }
-        let fresh = std::fs::metadata(place()).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|t| t < OLD));
-        if fresh && !now {
-            return link.send(Msg::Library(Stand { busy: false, known: load().len() }));
-        }
-        util::in_background();
-        let mut told = Instant::now();
-        let all = walk(home().into_iter().chain(roots()).collect(), &reach, |n| {
-            if told.elapsed() > Duration::from_millis(400) {
-                told = Instant::now();
-                link.send(Msg::Library(Stand { busy: true, known: n }));
-            }
-            !AGAIN.load(SeqCst)
-        });
-        // Something was changed meanwhile, and the next one is waiting already.
-        if AGAIN.load(SeqCst) {
-            return;
-        }
-        save(&all);
-        link.send(Msg::Library(Stand { busy: false, known: all.len() }));
+        link.send(Msg::Library(Stand { busy: true, known: load(&reach).len() }));
+        finder::refresh(if now { Care::Whole } else { Care::Look });
+        link.send(Msg::Library(Stand { busy: false, known: load(&reach).len() }));
     });
 }
 
@@ -271,17 +193,12 @@ fn inside(path: &str) -> String {
 pub fn found(reach: &Reach, order: &Order, question: &str, room: usize) -> (String, Vec<(String, String)>) {
     const TIME: Duration = Duration::from_secs(7);
     let since = Instant::now();
-    let mut all = load();
-    let listed = !all.is_empty();
     // What was saved a minute ago counts too.
-    let new = walk(home(), reach, |_| since.elapsed() < Duration::from_millis(if listed { 1500 } else { 6000 }));
-    let known: HashSet<String> = new.iter().map(|s| s.path.clone()).collect();
-    all.retain(|s| !known.contains(&s.path));
-    all.extend(new);
-    all.retain(|s| allowed(&s.path, reach));
+    finder::refresh_for(Duration::from_millis(1500));
+    let all = load(reach);
     let mut names = by_name(&all, order);
     names.truncate(80);
-    names.retain(|(_, i)| known.contains(&all[*i].path) || Path::new(&all[*i].path).exists());
+    names.retain(|(_, i)| Path::new(&all[*i].path).exists());
     let best = names.first().map_or(0.0, |n| n.0);
     // Windows knows the words in many files already. What it says has to be allowed like everything else.
     let words = stems(&order.words);
@@ -396,6 +313,7 @@ mod tests {
         let disk = smooth_platform::stats::fixed().into_iter().next().unwrap();
         let at = |p: &str| format!("{disk}:\\{p}");
         let reach = Reach { on: true, spared: vec![at("Work\\Private")] };
+        let allowed = |p: &str, r: &Reach| allowed(p, r, &roots());
         for p in ["Users\\x\\Documents\\cv.pdf", "Papers\\lease.docx", "Work\\Private things\\a.txt"] {
             assert!(allowed(&at(p), &reach), "{p}");
         }
@@ -411,36 +329,20 @@ mod tests {
         assert_eq!(names("resume cv", vec![]), ["Sam_Resume_2026.docx", "MyResume.pdf"]);
         assert_eq!((names("lisbon", endings("picture")), names("art", vec![]).len()), (vec!["IMG_1.jpg".to_string()], 0));
     }
-    #[test]
-    fn looks_where_people_keep_things() {
-        let dir = std::env::temp_dir().join(format!("smooth-files-{}", std::process::id()));
-        let put = |p: &str| {
-            let p = dir.join(p);
-            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-            std::fs::write(p, "The boat needs paint.").unwrap();
-        };
-        ["party.txt", "deep/er/boat.md", "my passwords.txt", "node_modules/readme.md", "run.exe", "code/.git/x", "code/README.md", "code/offer.docx", "left out/boat.txt"].iter().for_each(|p| put(p));
-        let reach = Reach { on: true, spared: vec![dir.join("left out").to_string_lossy().into_owned()] };
-        let mut all: Vec<String> = walk(vec![dir.clone()], &reach, |_| true).iter().map(|s| s.name().to_string()).collect();
-        all.sort();
-        assert_eq!(all, ["boat.md", "offer.docx", "party.txt"]);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-    /// How long it takes to look through `SMOOTH_DISK`. `USERPROFILE`: where Windows is asked about a word.
+    /// How many he knows, and how long it takes to say so. Numbers only. `SMOOTH_HOME`: where the list is.
     #[test]
     #[ignore]
     fn how_long_it_takes() {
-        assert!(std::env::var_os("SMOOTH_DISK").is_some());
         let reach = Reach { on: true, ..Default::default() };
         let since = Instant::now();
-        let near = walk(home(), &reach, |_| true).len();
-        let first = since.elapsed();
-        let all = walk(home().into_iter().chain(roots()).collect(), &reach, |_| true);
-        println!("{near} files where people keep things in {first:?}, {} in all in {:?}, of which {} can be read and {} are away", all.len(), since.elapsed() - first, all.iter().filter(|s| s.readable()).count(), all.iter().filter(|s| s.away).count());
-        println!("not allowed: {}", all.iter().filter(|s| !allowed(&s.path, &reach)).count());
-        let (tx, rx) = std::sync::mpsc::channel();
-        thread("w", move || _ = tx.send(smooth_platform::files::containing(&["zanzibar".to_string(), "quokka".to_string()], 40).map(|v| v.len())));
-        println!("Windows knows of {:?} with a common word", rx.recv().unwrap());
+        finder::refresh_for(Duration::from_millis(1500));
+        let fresh = since.elapsed();
+        let all = load(&reach);
+        println!("up to date in {fresh:?}, {} files in {:?}, of which {} can be read and {} are away", all.len(), since.elapsed() - fresh, all.iter().filter(|s| s.readable()).count(), all.iter().filter(|s| s.away).count());
+        for h in smooth_platform::apps::homes() {
+            let kind = h.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            println!("  {kind}: {}", all.iter().filter(|s| Path::new(&s.path).starts_with(&h)).count());
+        }
     }
     #[test]
     fn which_file_it_was() {

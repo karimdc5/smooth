@@ -134,6 +134,13 @@ impl App {
                     return;
                 }
                 match (slot, drag.clone()) {
+                    (_, Some(path)) if far > TAKE_DRAG && matches!(self.screens[n].surface(*slot).map(|s| &s.what), Some(What::Start)) => {
+                        let (slot, place, scale) = (*slot, *place, self.screens[n].scale);
+                        self.grab = Grab::None;
+                        self.feel(n, slot, place, None);
+                        self.point(n, None);
+                        self.take_file(path, scale);
+                    }
                     (Slot::Bar(Island::Apps), Some(key)) if far > APP_DRAG => {
                         let place = *place;
                         self.hide_tip();
@@ -641,6 +648,17 @@ impl App {
             }
             return;
         }
+        if matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Start)) && !self.st.draft(Field::Search).trim().is_empty() {
+            self.turned += delta;
+            let steps = self.turned / 60;
+            if steps != 0 {
+                self.turned -= steps * 60;
+                let end = self.st.results.len().saturating_sub(crate::views::start::ROWS);
+                self.st.first = self.st.first.saturating_add_signed(-steps as isize).min(end);
+                self.dirty |= topic::SEARCH;
+            }
+            return;
+        }
         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
             let what = s.what.clone();
             s.page.scroll(cx, &what, -delta as f32 / 120.0 * NOTCH)
@@ -773,8 +791,12 @@ impl App {
     pub fn edited(&mut self, f: Field) {
         match f {
             Field::Search => {
-                (self.st.results, self.st.selected) = (crate::search::results(&self.st, self.st.draft(f)), 0);
-                self.later(Tick::Files, 120);
+                let q = self.st.draft(f).to_string();
+                if q.chars().count() == 1 && self.st.results.is_empty() && self.st.cfg.search.files {
+                    crate::jobs::names(&self.link, crate::finder::Care::Look);
+                }
+                (self.st.results, self.st.selected, self.st.first) = (crate::search::retyped(&self.st, &q, &self.st.results), 0, 0);
+                self.later(Tick::Files, 15);
                 self.dirty |= topic::SEARCH;
             }
             Field::Town => self.later(Tick::Towns, 350),
@@ -832,9 +854,10 @@ impl App {
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
             VK_UP | VK_DOWN if searching && self.focus.is_none() => {
-                let n = self.st.results.len().min(crate::views::start::ROWS);
+                let (n, rows) = (self.st.results.len(), crate::views::start::ROWS);
                 if n > 0 {
-                    self.st.selected = (self.st.selected + if k == VK_UP { n - 1 } else { 1 }) % n;
+                    let s = (self.st.selected + if k == VK_UP { n - 1 } else { 1 }) % n;
+                    (self.st.selected, self.st.first) = (s, self.st.first.clamp((s + 1).saturating_sub(rows), s));
                     self.dirty |= topic::SEARCH;
                 }
                 return;
@@ -843,6 +866,7 @@ impl App {
                 if searching {
                     let hit = self.st.results.get(self.st.selected).cloned();
                     if let Some(h) = hit {
+                        crate::search::opened(&h);
                         let admin = h.more.iter().find(|m| ctrl && matches!(m.2, Act::Admin(_))).map(|m| m.2.clone());
                         self.act(admin.unwrap_or(h.act), self.keyboard());
                     }

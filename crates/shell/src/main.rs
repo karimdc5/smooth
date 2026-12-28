@@ -6,6 +6,7 @@ mod ask;
 mod clips;
 mod deeds;
 mod drop;
+mod finder;
 mod guard;
 mod folders;
 mod hands;

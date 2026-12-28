@@ -14,6 +14,11 @@ pub const BIG: &str = "big:";
 
 /// Slow; runs on a worker thread.
 pub fn load(key: &str) -> Option<Pixels> {
+    // No picture is worth fetching a file from the cloud.
+    let path = key.strip_prefix("preview:").or(key.strip_prefix(BIG)).unwrap_or(key);
+    if path.contains(":\\") && apps::away(path) {
+        return apps::icon(path, if path == key { SIZE.load(Relaxed) } else { 256 });
+    }
     if let Some(p) = key.strip_prefix("preview:") {
         return apps::preview(p, 256);
     }

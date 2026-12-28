@@ -1,7 +1,8 @@
 //! Start and search are one panel: typing turns the first into the second.
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::i18n::tr;
+use smooth_core::date::Date;
+use smooth_core::i18n::{short_past, tr};
 use smooth_core::{rect, Rect};
 
 const PAD: f32 = 18.0;
@@ -155,7 +156,12 @@ fn results(ui: &mut Ui, mut a: Rect) {
         ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Search));
         return;
     }
-    for (i, h) in st.results.iter().take(ROWS).enumerate() {
+    if st.results.len() > ROWS {
+        let at = tr("{} of {}").replacen("{}", &(st.first + ROWS).min(st.results.len()).to_string(), 1).replacen("{}", &st.results.len().to_string(), 1);
+        ui.right(&at, foot, 11.5, 400, c.faint);
+    }
+    let today = st.today();
+    for (i, h) in st.results.iter().enumerate().skip(st.first).take(ROWS) {
         let r = a.cut_top(ROW);
         let q = r.inset(0.0, 1.5);
         if i == st.selected {
@@ -168,11 +174,18 @@ fn results(ui: &mut Ui, mut a: Rect) {
             (_, IconRef::File(p)) => Act::Open(What::Menu(Menu::File(p.clone()))),
             _ => Act::None,
         };
+        // It can be dragged from here to where it is needed.
+        if let IconRef::File(p) = &h.icon {
+            s.drag = Some(p.clone());
+        }
         let mut r = q.inset(10.0, 0.0);
         ui.picture(&h.icon, r.cut_left(30.0).center(28.0, 28.0));
         r.cut_left(12.0);
-        let w = ui.p.measure(h.kind, 11.5, 400) + 4.0;
-        ui.right(h.kind, r.cut_right(w), 11.5, 400, c.faint);
+        // When a file is from says more than that it is one.
+        let day = (h.time > 0 && h.score != crate::search::INSIDE).then(|| short_past(Date::of(h.time), today));
+        let note = day.as_deref().unwrap_or(h.kind);
+        let w = ui.p.measure(note, 11.5, 400) + 4.0;
+        ui.right(note, r.cut_right(w), 11.5, 400, c.faint);
         r.cut_right(8.0);
         if h.sub.is_empty() {
             ui.text(&h.title, r, 13.5, 600, c.text);

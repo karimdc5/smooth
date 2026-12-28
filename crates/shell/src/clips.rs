@@ -15,7 +15,7 @@ use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
-use smooth_core::stash::{is_shot, Picture, Sort, StashKind};
+use smooth_core::stash::{is_shot, Picture, Sort, StashItem, StashKind};
 use smooth_platform::image::Pixels;
 use smooth_platform::{apps, clipboard, keys, util, wins};
 use std::rc::Rc;
@@ -391,6 +391,14 @@ impl App {
 
     pub fn take_out(&mut self, id: u64, scale: f32) {
         let Some(item) = self.st.stash.get(id).cloned() else { return };
+        self.take(item, scale);
+    }
+    /// A file from the results of the search.
+    pub fn take_file(&mut self, path: String, scale: f32) {
+        self.take(StashItem { id: 0, at: 0, pinned: false, kind: StashKind::Files(vec![path]), picture: None }, scale);
+    }
+    fn take(&mut self, item: StashItem, scale: f32) {
+        let id = item.id;
         let load = match &item.kind {
             StashKind::Text(t) | StashKind::Code { code: t, .. } => Load::Text(t.clone()),
             StashKind::Files(f) => Load::Files(f.clone()),
