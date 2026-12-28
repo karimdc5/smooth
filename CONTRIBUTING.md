@@ -47,8 +47,10 @@ themselves, and nobody takes them for those of the original project.
 6. Tell those who still have an older copy, 2026.12.1 or before. They are not offered it, on purpose: such a copy cannot tell whether its code was changed,
    and would replace it. They paste this into Claude Code, once, whether they have changed anything or not:
 
-   > Bring my copy of Smooth up to the newest version without losing anything I changed. Read
-   > https://raw.githubusercontent.com/karimdc5/smooth/main/SETUP.md, the part "When the code was changed", and follow it.
+   > Update my Smooth without losing my changes. Find its folder yourself, for example from the smooth.exe that is running. First save all my own
+   > changes in git on a separate branch, and don't upload anything. Then read https://raw.githubusercontent.com/karimdc5/smooth/main/SETUP.md, the part
+   > "When the code was changed", and follow it to bring in the newest version. Keep all my changes, and ask me if something clashes. Keep a backup of my
+   > current smooth.exe and my settings, then build it, start it, and check that my changes still work.
 
    Who has surely changed nothing can also download `smooth-x64.exe` from the release and run it with `--install`. Settings and chats stay either way.
 

@@ -166,9 +166,21 @@ code was changed or not; from then on Smooth tells by itself. If such a copy sti
 
 To bring a new version in and lose nothing:
 
-1. Find the folder: the one with `Cargo.toml` and `crates`, usually `%USERPROFILE%\smooth`. Look with `git status` and `git log --oneline origin/main..`
-   at what was changed, and tell the user in plain words. If the folder has no git history, make a copy of it, clone the repository next to it, and
-   carry the changes over one by one; do not write over the folder.
+1. Find the folder with the code yourself: it has `Cargo.toml` and `crates` in it, and can be on any drive. The Smooth that runs often tells:
+
+   ```powershell
+   (Get-Process smooth -ErrorAction SilentlyContinue).Path
+   ```
+
+   If that ends in `target\release\smooth.exe`, the folder is the one that `target` is in. If it is `%LOCALAPPDATA%\Programs\Smooth\smooth.exe`, that is only
+   the installed copy; then look at `%USERPROFILE%\smooth` and search the drives for `crates\shell\Cargo.toml`. With more than one, take the one whose
+   changes the user knows, and ask. `<folder>` stands for it below.
+
+   Look with `git status` and `git log --oneline origin/main..` at what was changed, and tell the user in plain words. If the folder has no git history,
+   make a copy of it, clone the repository next to it, and carry the changes over one by one; do not write over the folder.
+
+   Keep a copy of the `smooth.exe` that runs and of `config.toml` from `%LOCALAPPDATA%\Smooth`, in a new folder outside the code. The other files there
+   are private, such as the chats with Rogue: do not open them.
 2. Save the changes before anything else. If they are not on a branch of their own yet, `git switch -c my-changes`, which keeps them. Then `git add` the
    files that belong to them, and commit. Without a name in git, use one for this folder only: `git config user.name "me"` and
    `git config user.email "me@localhost"`. Push nothing unless the user asks.
@@ -188,13 +200,14 @@ To bring a new version in and lose nothing:
 7. Build and start it. Windows does not let a program that runs be written over, so if Smooth runs from this folder, end it first. **In their own terminal:**
 
    ```powershell
-   & "$env:USERPROFILE\smooth\target\release\smooth.exe" --quit
-   cd "$env:USERPROFILE\smooth"
+   cd "<folder>"
+   .\target\release\smooth.exe --quit
    cargo build --release --locked -p smooth-shell
-   & "$env:USERPROFILE\smooth\target\release\smooth.exe" --install
+   .\target\release\smooth.exe --install
    ```
 
-   If it was never installed but started from the folder, leave out `--install` and start the file as before. Without `--locked` if the user's changes
+   If it was never installed but started from the folder, leave out `--install` and start the file as before. If the new one does
+   not start, start the copy from step 1. Without `--locked` if the user's changes
    brought a new dependency.
 8. Ask the user to try what they had changed, and check that *Settings → About* shows the new number.
 
