@@ -63,9 +63,10 @@ const LARGE: usize = 12;
 impl App {
     /// Something was copied somewhere.
     pub fn copied(&mut self, c: Copied) {
-        // A code that was just offered is already there.
-        if let (StashKind::Text(t), Some(code)) = (&c.kind, &self.st.code) {
-            if *t == code.digits {
+        // A login code that was offered is already there, and as a plain text it would be written down.
+        if let StashKind::Text(t) = &c.kind {
+            let kept = |i: &StashItem| matches!(&i.kind, StashKind::Code { code, .. } if code == t);
+            if self.st.code.as_ref().is_some_and(|c| c.digits == *t) || self.st.stash.items.iter().any(kept) {
                 return;
             }
         }

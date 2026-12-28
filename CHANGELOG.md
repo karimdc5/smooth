@@ -13,6 +13,11 @@ those who use Smooth: what they will notice, in plain words.
 - The glass icons look the same whether their app is open or not: always its logo, with a small light for a message or a call. A dot below shows
   that it has a window. An icon that draws a number, such as a temperature, keeps it. The wallpaper no longer makes some of them darker than others.
 
+### Fixed
+
+- Login codes from notifications are no longer written to the disk. They are forgotten when Smooth closes, unless you pin one, and those that
+  older versions wrote down are removed when this one starts.
+
 ## 2026.12.2
 
 ### If you have 2026.12.1 or older

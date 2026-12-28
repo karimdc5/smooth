@@ -3,7 +3,7 @@
     { "id": 5, "at": 1798000000, "pinned": true, "kind": { "Text": "a line to keep" } },
     { "id": 4, "at": 1797000000, "pinned": false, "kind": { "Files": ["C:\\a.txt"] } },
     { "id": 3, "at": 1796000000, "pinned": true, "kind": { "Image": "3.png" }, "picture": { "w": 10, "h": 20, "bytes": 300, "shot": true } },
-    { "id": 2, "at": 1795000000, "pinned": false, "kind": { "Code": { "code": "482913", "from": "Bank" } } }
+    { "id": 2, "at": 1795000000, "pinned": true, "kind": { "Code": { "code": "482913", "from": "Bank" } } }
   ],
   "next": 6
 }
