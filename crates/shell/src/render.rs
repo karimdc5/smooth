@@ -358,6 +358,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 let soon = Instant::now() + Duration::from_secs(60);
                 match mode {
                     "toast" => st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: soon, to: To::Sender }),
+                    "update" => {
+                        let title = tr("Smooth {} is here").replace("{}", &Version::own().to_string());
+                        let note = os::notify::Note { id: 0, app: smooth_core::APP.into(), title, body: tr("Click to see what is new").into(), ..st.notes.first()?.clone() };
+                        st.toast = Some(Toast { note: os::notify::Note { aumid: String::new(), face: None, ..note }, until: soon, to: To::Update });
+                    }
                     "agent" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Question)]),
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
@@ -576,7 +581,7 @@ fn new_version(newer: bool) -> Update {
         item("Alt+Tab lays windows out wider than tall."),
         item("Notifications show the picture of whoever wrote."),
     ];
-    let version = if newer { Version(own.0, own.1 + 1, 0) } else { own };
+    let version = if newer { Version(own.0, own.1, own.2 + 1) } else { own };
     let release = Release { version, notes, url: String::new(), api: String::new(), size: 1, sum: String::new(), page: String::new() };
     Update { release: Some(release), stage: Stage::Rest, looked: Some(Date::new(2026, 5, 14).at(16 * 60)) }
 }

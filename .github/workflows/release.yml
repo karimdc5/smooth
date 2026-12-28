@@ -1,4 +1,6 @@
 name: release
+# A tag `v…` builds that version and puts it on the releases page as a preview, which no copy of Smooth is offered.
+# `publish.yml` turns the very same file into the version for everybody, once somebody has tried it.
 on:
   push:
     tags: ["v*"]
@@ -15,6 +17,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
+      # Nothing from the C++ build tools has to be there on the other computer.
+      RUSTFLAGS: -Ctarget-feature=+crt-static
     steps:
       - uses: actions/checkout@v4
       - name: The tag, the program and the changelog agree
@@ -23,10 +27,17 @@ jobs:
           grep -qx "version = \"$v\"" Cargo.toml
           awk -v v="$v" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md
+          cat .github/release-notes-end.md >> notes.md
       - run: rustup update stable --no-self-update && rustup default stable
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked -p smooth-shell
       - name: It says what it should
         run: test "$(target/release/smooth.exe --version | tr -d '\r')" = "Smooth ${TAG#v}"
+      - name: What has to come with it
+        run: |
+          bash tools/licences.sh > THIRD-PARTY-LICENCES.txt
+          git archive --format=zip --prefix="smooth-${TAG#v}/" -o "smooth-${TAG#v}-source.zip" HEAD
       # Running copies look for a file of this name, and compare it with the sum GitHub keeps.
-      - run: gh release create "$TAG" target/release/smooth.exe --verify-tag --title "Smooth ${TAG#v}" --notes-file notes.md
+      - run: >-
+          gh release create "$TAG" target/release/smooth.exe LICENSE THIRD-PARTY-LICENCES.txt "smooth-${TAG#v}-source.zip"
+          --verify-tag --prerelease --title "Smooth ${TAG#v}" --notes-file notes.md

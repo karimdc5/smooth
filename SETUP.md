@@ -149,7 +149,9 @@ as the model has to be read from the disk.
 
 ## Later
 
-- **A newer version:** `git pull` in the folder, build again, and `--install` again from their own terminal. Settings and chats stay.
+- **A newer version:** Smooth says so itself, on the bar where other notifications show too. A click tells what is new, and *Update now* fetches it from
+  GitHub, already built. Nothing is installed without that click, and settings and chats stay. If the new version does not start, the old one comes
+  back. *Settings → About* looks for one at once. Building it anew works too: `git pull` in the folder, build, and `--install` from their own terminal.
 - **Away with it:** *Installed apps* in Windows, then Smooth. It asks whether settings and chats should go too. The folder `smooth` can be
   deleted, and `ollama rm` with the name of a model frees its space.
 - **If it ends by itself:** `%LOCALAPPDATA%\Smooth\crash.txt` says why.

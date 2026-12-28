@@ -1,0 +1,17 @@
+name: publish
+# A tag `publish-v…` offers that version to every copy of Smooth. It builds nothing: the file is the one that was tried.
+on:
+  push:
+    tags: ["publish-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release edit "${TAG#publish-}" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest

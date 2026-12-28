@@ -171,14 +171,19 @@ pub fn hand_over(pid: u32, version: &str, args: &[String]) {
     if ok {
         return;
     }
-    // Its guard may still be busy with the taskbar, so the file can be renamed but not deleted.
-    let _ = std::fs::remove_file(new(&exe));
-    if std::fs::rename(&exe, new(&exe)).and_then(|_| std::fs::rename(&me, &exe)).is_ok() {
+    if put_back(&exe, &me) {
         let mut m: Memory = store::load(&memory_file());
         m.failed = version.into();
         let _ = store::save(&memory_file(), &m);
     }
     let _ = start();
+}
+
+/// The old program gets its name back. The new one may be gone altogether, if whoever looks for viruses took it.
+fn put_back(exe: &Path, old: &Path) -> bool {
+    // Its guard may still be busy with the taskbar, so the file can be renamed but not deleted.
+    let _ = std::fs::remove_file(new(exe));
+    (std::fs::rename(exe, new(exe)).is_ok() || !exe.exists()) && std::fs::rename(old, exe).is_ok()
 }
 
 #[cfg(test)]
@@ -189,6 +194,22 @@ mod tests {
         let exe = Path::new(r"C:\Some.folder\smooth.exe");
         assert_eq!(new(exe), Path::new(r"C:\Some.folder\smooth.new.exe"));
         assert_eq!(old(exe).with_extension("").with_extension("exe"), exe);
+    }
+    /// Whether the new one is still there or has been taken away meanwhile.
+    #[test]
+    fn the_old_one_comes_back() {
+        for taken in [false, true] {
+            let dir = std::env::temp_dir().join(format!("smooth-back-{}-{taken}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let exe = dir.join("smooth.exe");
+            std::fs::write(old(&exe), "the old one").unwrap();
+            if !taken {
+                std::fs::write(&exe, "the new one").unwrap();
+            }
+            assert!(put_back(&exe, &old(&exe)), "{taken}");
+            assert_eq!(std::fs::read_to_string(&exe).unwrap(), "the old one");
+            std::fs::remove_dir_all(dir).unwrap();
+        }
     }
     /// Something that is not the program must leave the running one alone.
     #[test]

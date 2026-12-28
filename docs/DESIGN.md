@@ -242,7 +242,8 @@ version once. It never installs anything by itself.
 
 A release counts if it is neither a draft nor a preview, its number is higher, and it has a file `smooth.exe` in this repository with a
 SHA-256 sum. The sum is the one GitHub works out for every uploaded file, and nothing is run before it matches. It guards against a broken download, not
-against somebody who can publish releases here; that would take a signature.
+against somebody who can publish releases here; that would take a signature. A build is a preview at first, so that it can be tried before anyone
+is offered it, and the same file is then published: see “Making a release” in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 A running program cannot be overwritten, but it can be renamed. So:
 
@@ -250,7 +251,7 @@ A running program cannot be overwritten, but it can be renamed. So:
    A file for another processor, or one that a virus scanner took away, fails here, while nothing has changed yet.
 2. The program is renamed to `smooth.old.exe`, the new one to `smooth.exe`.
 3. `smooth.old.exe --handover` waits for the running copy to end, starts the new one and watches it for 20 seconds. If it ends badly or has no
-   windows by then, the names are changed back, the old version starts, and says what happened.
+   windows by then, the names are changed back, the old version starts, and says what happened. So it does if the new file has been taken away.
 4. The new copy deletes `smooth.old.exe` once that is over.
 
 So two things have to stay as they are, because older versions rely on them: the name of the file in a release, and the answer to `--version`.

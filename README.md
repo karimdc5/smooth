@@ -6,7 +6,7 @@
 > December 2026. It adds **Rogue**, a local AI character who lives on the bar and in a chat of his own and runs on
 > [Ollama](https://ollama.com), and also a Spotify panel, a headset battery, apps kept on every screen, and Alt+; in the
 > window switcher. It is not made or endorsed by the author of Smooth, and is under the same licence, the [GNU GPL, version 3](LICENSE).
-> There is no download of this version: [let Claude set it up](SETUP.md), or [build it yourself](#getting-it).
+> [Let Claude set it up](SETUP.md), or [build it yourself](#getting-it); after that, [updates](#getting-it) come from inside.
 
 ![Dark theme: quick settings, home panel and Start above the bar](docs/images/dark.jpg)
 

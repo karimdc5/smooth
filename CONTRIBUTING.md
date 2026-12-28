@@ -32,13 +32,21 @@ cargo test --workspace
 
 ## Making a release
 
-1. Write a section `## x.y.z` at the top of [CHANGELOG.md](CHANGELOG.md). It is the text of the release and what people read before they update.
-   Use headings, lists and plain sentences; the program shows nothing else.
-2. Set the same version in `Cargo.toml`, and run `cargo check` so that `Cargo.lock` follows.
-3. Commit, then `git tag vx.y.z` and `git push origin main vx.y.z`.
+Versions are the year, the month and a number that starts at 1 again each month: `2026.12.1`, `2026.12.2`, `2027.1.1`. They go up by
+themselves, and nobody takes them for those of the original project.
 
-[The workflow](.github/workflows/release.yml) compares the three, tests, builds and publishes. Every copy of Smooth offers the new version within six hours,
-so try the build before the tag. To take a release back, delete it on GitHub and publish a higher number: nobody goes back to a lower one.
+1. Write a section `## 2026.12.2` at the top of [CHANGELOG.md](CHANGELOG.md). It is the text of the release and what people read before they
+   update. Use headings, lists and plain sentences; the program shows nothing else. What every version has to say, from the licence to the
+   warning of Windows, is in [release-notes-end.md](.github/release-notes-end.md) and comes after it by itself.
+2. Set the same version in `Cargo.toml`, and run `cargo check` so that `Cargo.lock` follows. Commit, and push it to `main`.
+3. `tools\release.ps1 build` has [GitHub](.github/workflows/release.yml) compare the three, test and build. The result is a preview, which no copy of
+   Smooth is offered.
+4. `tools\release.ps1 check` fetches it, compares the sum, looks for anything private in it, and starts it. Then update an older copy to it.
+   If Windows Defender flags it, stop here: do not publish it, and do not change it to get past Defender.
+5. `tools\release.ps1 publish` offers the very same file to everybody. Every copy of Smooth hears of it within six hours.
+
+To take a release back, delete it on GitHub and publish a higher number: nobody goes back to a lower one. There is no key to sign with. Who can push
+to this repository can send an update to everybody who has Smooth, so whoever can should have two-factor authentication turned on.
 
 ## Reporting a problem
 
