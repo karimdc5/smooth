@@ -228,6 +228,10 @@ pub fn search(typed: &str, most: usize) -> Option<Vec<Found>> {
 pub fn inside(typed: &str) -> Vec<String> {
     Ask::new(typed, 0, 0).inside()
 }
+/// What the index of Windows says. It knows real files, so it isn't asked while made-up ones stand for the disk.
+pub fn windows<T, E>(ask: impl FnOnce() -> Result<Vec<T>, E>) -> Vec<T> {
+    if std::env::var_os("SMOOTH_DISK").is_some() { vec![] } else { ask().unwrap_or_default() }
+}
 /// Is this in a folder that was left out?
 pub fn left_out(path: &str) -> bool {
     let low = path.to_lowercase();

@@ -326,7 +326,7 @@ pub fn files(link: &Link, query: String) {
         // Something else may be typed in the meantime.
         let current = || QUERY.load(SeqCst) == turn;
         // Until there is a list, Windows is asked.
-        let mut all = finder::search(&query, MOST).unwrap_or_else(|| found(os::files::search(&query, 8).unwrap_or_default().into_iter().map(|h| (h.path, h.folder))));
+        let mut all = finder::search(&query, MOST).unwrap_or_else(|| found(finder::windows(|| os::files::search(&query, 8)).into_iter().map(|h| (h.path, h.folder))));
         if !current() {
             return;
         }
@@ -339,7 +339,7 @@ pub fn files(link: &Link, query: String) {
         if !current() {
             return;
         }
-        let holding = os::files::holding(&words, 12).unwrap_or_default().into_iter().filter(|p| !finder::left_out(p) && !all.iter().any(|f| f.path == *p));
+        let holding = finder::windows(|| os::files::holding(&words, 12)).into_iter().filter(|p| !finder::left_out(p) && !all.iter().any(|f| f.path == *p));
         let holding = found(holding.map(|p| (p, false)));
         if !holding.is_empty() && current() {
             all.extend(holding.into_iter().map(|f| File { score: crate::search::INSIDE, ..f }));
