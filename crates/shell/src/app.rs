@@ -370,6 +370,9 @@ impl App {
         a.arrived();
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
+        } else if !a.st.cfg.general.toured && !run.hands_off && !wins::game_running() && wins::fullscreen(wins::foreground()).is_none() {
+            // Over a game or a film it would be in the way. Then it comes at the next start.
+            a.open(What::Tour(0), None, None);
         }
         Ok(a)
     }
@@ -757,7 +760,7 @@ impl App {
                     if !self.screens.iter().any(|s| s.input == front) {
                         self.set_field(None);
                     }
-                } else if !on && !self.soft && self.shown.panel.is_some() && !matches!(self.panel(), Some(What::Switcher | What::Welcome(_))) {
+                } else if !on && !self.soft && self.shown.panel.is_some() && !matches!(self.panel(), Some(What::Switcher | What::Welcome(_) | What::Tour(_))) {
                     self.close(false);
                 } else if !on {
                     self.close_menu();
@@ -1867,6 +1870,8 @@ impl App {
                 self.st.top.clear();
                 self.later(Tick::Stats, 0);
             }
+            // It comes by itself only once, however far one gets.
+            What::Tour(_) => self.set(|c| c.general.toured = true),
             What::Settings(_) => {
                 let c = &self.st.cfg;
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
@@ -1889,6 +1894,10 @@ impl App {
         self.forget_password();
         if matches!(p.what, What::Welcome(_)) && !self.st.cfg.general.welcomed {
             self.set(|c| c.general.welcomed = true);
+            // Not while something else takes its place, such as a game: then it waits for the next start.
+            if back && !self.st.cfg.general.toured {
+                return self.open(What::Tour(0), Some(p.monitor), None);
+            }
         }
         let _ = self.to.audio.send(audio::Cmd::Watch(false));
         self.focus = None;

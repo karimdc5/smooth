@@ -345,6 +345,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
         "welcome0" => What::Welcome(0),
+        t if t.starts_with("tour") => What::Tour(t[4..].parse().ok().filter(|n| *n < views::tour::PAGES)?),
         "welcome1" => What::Welcome(1),
         "welcome2" => What::Welcome(2),
         _ => match name.split_once('-') {

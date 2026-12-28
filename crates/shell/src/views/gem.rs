@@ -60,6 +60,17 @@ pub fn pane(p: &mut Painter, r: Rect, corner: f32, tint: Color, dark: bool) {
         p.draw(&Outline::oval(at.0, at.1, reach.0, reach.1), Paint::Radial(&[(0.0, light.alpha(0.70)), (0.55, tint.alpha(0.24)), (1.0, tint.alpha(0.0))], at, reach));
     });
 }
+/// A sign on a tile of tinted glass, for pages that show things off: one soft light from above and an edge as thin
+/// as a hair.
+pub fn tile(ui: &mut Ui, r: Rect, tint: Color, glyph: char) {
+    let (dark, corner) = (ui.c.dark, r.h * 0.40);
+    let p = &mut *ui.p;
+    let down = ((r.x, r.y), (r.x, r.bottom()));
+    p.draw(&shape(r, corner), Paint::Linear(&[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.13))], down.0, down.1));
+    let edge = [(0.0, tint.mix(Color::WHITE, 0.3).alpha(0.42)), (1.0, tint.alpha(0.14))];
+    p.trace(&shape(r.inset(0.5, 0.5), corner - 0.5), 1.0, Paint::Linear(&edge, down.0, down.1));
+    p.icon(glyph, r, r.h * 0.5, if dark { tint.mix(Color::WHITE, 0.38) } else { tint.mix(Color::BLACK, 0.35) });
+}
 /// What is reflected in it, faint enough to leave what is below as it is.
 pub fn shine(p: &mut Painter, r: Rect, corner: f32) {
     let white = |a| Color::WHITE.alpha(a);
@@ -89,6 +100,12 @@ pub fn rim(p: &mut Painter, r: Rect, corner: f32) {
     let white = |a| Color::WHITE.alpha(a);
     let edge = [(0.0, white(0.42)), (0.3, white(0.14)), (0.65, white(0.06)), (1.0, white(0.24))];
     p.trace(&round(r.inset(0.5, 0.5), corner - 0.5), 1.0, Paint::Linear(&edge, (r.x, r.y), (r.right(), r.bottom())));
+}
+/// The same soft light on a button that has a colour already.
+pub fn light(p: &mut Painter, r: Rect, corner: f32) {
+    let white = |a| Color::WHITE.alpha(a);
+    p.draw(&round(r, corner), Paint::Linear(&[(0.0, white(0.12)), (1.0, white(0.0))], (r.x, r.y), (r.x, r.bottom())));
+    p.trace(&round(r.inset(0.5, 0.5), corner - 0.5), 1.0, Paint::Linear(&[(0.0, white(0.28)), (1.0, white(0.04))], (r.x, r.y), (r.x, r.bottom())));
 }
 /// A pill of glass for buttons, which go on top of it. Fainter than a tile: there is writing next to it.
 pub fn pill(p: &mut Painter, r: Rect, dark: bool) {

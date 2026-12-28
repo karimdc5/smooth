@@ -67,7 +67,8 @@ the file is gone or cannot be opened, Defender has probably taken it: see the ru
 & "$env:USERPROFILE\smooth\target\release\smooth.exe" --try
 ```
 
-A short welcome asks for the look. Leave *Start with Windows* off for now. Ask how they like it. Then end it, and install it:
+A short welcome asks for the look, and after it a tutorial shows everything Smooth can do. They can skip it: it is in the settings too, under
+*General*. Leave *Start with Windows* off for now. Ask how they like it. Then end it, and install it:
 
 ```powershell
 & "$env:USERPROFILE\smooth\target\release\smooth.exe" --quit

@@ -151,6 +151,8 @@ pub struct General {
     pub clock: Clock,
     pub week_starts_monday: bool,
     pub welcomed: bool,
+    /// The tutorial has been shown.
+    pub toured: bool,
     /// Ask GitHub for new versions.
     pub updates: bool,
 }
@@ -313,6 +315,7 @@ impl Default for General {
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,
+            toured: false,
             updates: true,
         }
     }

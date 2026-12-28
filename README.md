@@ -68,6 +68,9 @@ mode, colour picker, night light, and the icons other programs keep in the notif
 
 ![Light theme: weather, home panel and Start](docs/images/light.jpg)
 
+**A tutorial** of ten short pages comes up once, at the first start, and names everything there is, with a mark on what this version
+adds. *Skip* or <kbd>Esc</kbd> closes it, and *Settings → General → Tutorial* opens it again.
+
 Colours follow the wallpaper. There is a dark and a light theme, English and Polish, keyboard control everywhere, names
 and values for screen readers, and no movement when Windows is told to show no animations.
 

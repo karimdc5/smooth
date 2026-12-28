@@ -808,7 +808,7 @@ impl App {
                 return;
             }
             _ if self.clips_key(k, ctrl) => return,
-            VK_PRIOR | VK_NEXT if self.chatting() && !menu => {
+            VK_PRIOR | VK_NEXT if !menu && (self.chatting() || matches!(self.panel(), Some(What::Tour(_)))) => {
                 if let Some((n, slot)) = self.front() {
                     let by = if k == VK_PRIOR { -PAGE } else { PAGE };
                     let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
@@ -818,6 +818,7 @@ impl App {
                 }
                 return;
             }
+            VK_LEFT | VK_RIGHT if !menu && matches!(self.panel(), Some(What::Tour(_))) => return self.leaf(k == VK_RIGHT, false),
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
             VK_UP | VK_DOWN if searching && self.focus.is_none() => {
@@ -840,6 +841,8 @@ impl App {
                 } else if let Some(What::Welcome(n)) = self.panel() {
                     let next = if *n < 2 { Act::Open(What::Welcome(n + 1)) } else { Act::Close };
                     self.act(next, self.keyboard());
+                } else if matches!(self.panel(), Some(What::Tour(_))) {
+                    self.leaf(true, true);
                 }
                 return;
             }
@@ -862,6 +865,14 @@ impl App {
             VK_UP => self.go(0.0, -1.0),
             VK_DOWN => self.go(0.0, 1.0),
             _ => {}
+        }
+    }
+    /// Turn a page of the tutorial. `out`: also out of it, after the last one.
+    fn leaf(&mut self, on: bool, out: bool) {
+        let Some(What::Tour(n)) = self.panel() else { return };
+        let to = crate::views::tour::turn(*n, on);
+        if out || !matches!(to, Act::Close) {
+            self.act(to, self.keyboard());
         }
     }
     /// An action started from the keyboard happens on the open panel.

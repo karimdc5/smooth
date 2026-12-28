@@ -47,6 +47,8 @@ pub enum What {
     Tip(String),
     Settings(Page),
     Welcome(u8),
+    /// A page of the tutorial.
+    Tour(u8),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
