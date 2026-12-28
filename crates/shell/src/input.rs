@@ -666,6 +666,11 @@ impl App {
         match self.panel()? {
             What::Start => Some(Field::Search),
             What::Clips => Some(Field::Clips),
+            What::Add => Some(match self.st.add.step {
+                Step::Rest => Field::Apps,
+                Step::Site => Field::Site,
+                Step::Name(_) => Field::AppName,
+            }),
             What::Widget(Island::LocalAi) if !self.st.chat.lowered => Some(match &self.st.chat {
                 k if k.core.is_some() => Field::Fact,
                 k if k.shelf => Field::Shelf,
@@ -789,7 +794,7 @@ impl App {
             VK_ESCAPE if menu => return self.close_menu(),
             VK_ESCAPE => {
                 match self.st.field {
-                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Shelf) => {
+                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Shelf | Field::Apps) => {
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
                         self.edited(f);
@@ -803,12 +808,13 @@ impl App {
                     _ if self.chatting() && self.st.chat.core.is_some() => self.act(Act::Core(None), self.keyboard()),
                     _ if self.chatting() && self.st.chat.shelf => self.act(Act::Shelf(false), self.keyboard()),
                     _ if self.chatting() && self.st.chat.editing.is_some() => self.act(Act::EditNone, self.keyboard()),
+                    _ if self.adding() && self.st.add.step != Step::Rest => self.add_cancel(),
                     _ => self.close(true),
                 }
                 return;
             }
             _ if self.clips_key(k, ctrl) => return,
-            VK_PRIOR | VK_NEXT if !menu && (self.chatting() || matches!(self.panel(), Some(What::Tour(_)))) => {
+            VK_PRIOR | VK_NEXT if !menu && (self.chatting() || matches!(self.panel(), Some(What::Tour(_) | What::Add))) => {
                 if let Some((n, slot)) = self.front() {
                     let by = if k == VK_PRIOR { -PAGE } else { PAGE };
                     let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
@@ -1208,6 +1214,10 @@ impl App {
 
     pub fn dragged(&mut self, h: isize, at: Option<(i32, i32)>) {
         let Some(n) = self.index(h) else { return };
+        if self.adding() && self.st.add.over != at.is_some() {
+            self.st.add.over = at.is_some();
+            self.dirty |= topic::VIEW;
+        }
         match at {
             Some((x, y)) => {
                 self.at_the_edge(n);
@@ -1226,6 +1236,9 @@ impl App {
     }
     pub fn dropped(&mut self, _h: isize, files: Vec<String>, text: Option<String>) {
         use smooth_core::stash::StashKind;
+        if self.adding() {
+            return self.dropped_on_page(files, text);
+        }
         if self.chatting() && !self.st.chat.lowered {
             // What is dropped while the chat is open is something to talk about.
             files.into_iter().for_each(|p| self.attach(crate::papers::Take::File(p)));

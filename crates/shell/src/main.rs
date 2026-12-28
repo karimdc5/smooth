@@ -10,6 +10,7 @@ mod folders;
 mod hands;
 mod pilot;
 mod here;
+mod shelf;
 mod icons;
 mod input;
 mod install;

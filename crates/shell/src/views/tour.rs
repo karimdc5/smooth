@@ -122,6 +122,7 @@ const SHEETS: [Sheet; 9] = [
         rogue: false,
         cards: &[
             new(g::PIN, "Apps that stay", "", "Spotify and Firefox, and Claude and Grok Bot once pinned. They open on the screen where you click."),
+            new(g::ADD, "Add any app", "", "Right-click the bar and choose Add apps. One click puts an app there, and you can add your own programs, folders and websites."),
             new(g::HEADPHONES, "Headset battery", "", "For the Corsair VOID MAX WIRELESS."),
             new(g::BOLT, "AI limits", "", "What is left or used of your Claude Code, Codex and T3 Code plans. Claude Code now updates by itself."),
             new(g::BRUSH, "Liquid glass", "", "In Rogue's chat, the pinned apps, and right here."),

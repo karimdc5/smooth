@@ -43,6 +43,22 @@ pub fn files() -> Vec<String> {
     choose().unwrap_or_default()
 }
 
+/// Programs, shortcuts or any other files to have at hand. A shortcut is not followed: it can say more than its program.
+pub fn programs() -> Vec<String> {
+    let choose = || unsafe {
+        CoUninitialize();
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL)?;
+        let (name, every) = (HSTRING::from(tr("Programs and shortcuts")), HSTRING::from(tr("All files")));
+        d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: w!("*.exe;*.lnk;*.url;*.bat;*.cmd;*.appref-ms") }, COMDLG_FILTERSPEC { pszName: PCWSTR(every.as_ptr()), pszSpec: w!("*.*") }])?;
+        d.SetOptions(d.GetOptions()? | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_NODEREFERENCELINKS)?;
+        d.Show(None)?;
+        let r = d.GetResults()?;
+        (0..r.GetCount()?).map(|i| Ok(smooth_platform::util::take(r.GetItemAt(i)?.GetDisplayName(SIGDN_FILESYSPATH)?))).collect::<Result<Vec<String>>>()
+    };
+    choose().unwrap_or_default()
+}
+
 /// A folder. Blocks as well.
 pub fn folder() -> Option<String> {
     unsafe {

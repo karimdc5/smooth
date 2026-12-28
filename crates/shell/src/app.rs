@@ -760,7 +760,7 @@ impl App {
                     if !self.screens.iter().any(|s| s.input == front) {
                         self.set_field(None);
                     }
-                } else if !on && !self.soft && self.shown.panel.is_some() && !matches!(self.panel(), Some(What::Switcher | What::Welcome(_) | What::Tour(_))) {
+                } else if !on && !self.soft && self.shown.panel.is_some() && !matches!(self.panel(), Some(What::Switcher | What::Welcome(_) | What::Tour(_) | What::Add)) {
                     self.close(false);
                 } else if !on {
                     self.close_menu();
@@ -1021,7 +1021,9 @@ impl App {
                 st.icons.borrow_mut().insert(k, p.map(|p| Bitmap::new(p.w, p.h, p.bgra)));
                 self.dirty |= topic::ICONS;
             }
+            Msg::Added(all) => self.add_found(all),
             Msg::Apps(v) => {
+                let v = st.with_added(v);
                 if st.apps == v {
                     return;
                 }
@@ -1836,6 +1838,12 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
+            What::Add => {
+                self.st.drafts.insert(Field::Apps, TextBox::default());
+                self.st.add = Add::default();
+                self.set_field(Some(Field::Apps));
+                self.refresh_apps();
+            }
             What::Spotify => self.ask_lyrics(true),
             What::Home => {
                 self.st.day = self.st.today();

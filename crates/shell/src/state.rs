@@ -35,6 +35,8 @@ pub enum What {
     Update,
     /// The song Spotify has, its volume and its words.
     Spotify,
+    /// The installed apps, to put them on the bar.
+    Add,
     Switcher,
     Quick(Quick),
     Widget(Island),
@@ -65,6 +67,8 @@ pub enum Quick {
 pub enum Menu {
     App(String),
     StartApp(String),
+    /// One that the user added to the list.
+    Added(String),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
@@ -128,6 +132,28 @@ pub enum Field {
     Fact,
     /// The search in earlier chats.
     Shelf,
+    /// On the page for adding apps: the search, the address of a website, and what to call something new.
+    Apps,
+    Site,
+    AppName,
+}
+
+/// Where the user is on the page for adding apps.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Add {
+    pub view: smooth_core::catalog::View,
+    pub step: Step,
+    /// Something is being dragged over it.
+    pub over: bool,
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Step {
+    #[default]
+    Rest,
+    /// Writing the address of a website.
+    Site,
+    /// Naming what was added.
+    Name(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -168,6 +194,16 @@ pub enum Act {
     Pin(String),
     Unpin(String),
     StartPin(String, bool),
+    /// On the bar or off it, wherever it has its place there.
+    OnBar(String, bool),
+    AddView(smooth_core::catalog::View),
+    /// Look for something that is not in the list: a folder, or else a program.
+    AddPlace(bool),
+    AddSite,
+    AddRest,
+    Rename(String),
+    /// Out of the list of apps; only for those the user added.
+    ForgetApp(String),
     Uninstall(String),
     HideApp(String),
     ChooseIcon(String),
@@ -513,6 +549,7 @@ pub struct State {
     /// Which of them, in search, in that list and in the switcher.
     pub selected: usize,
     pub screen_day: i64,
+    pub add: Add,
     pub wifi_ask: Option<String>,
     pub switch: Vec<isize>,
     /// Those of them that run as administrator: Windows does not let us move them.
@@ -604,6 +641,7 @@ impl State {
             sort: Sort::All,
             selected: 0,
             screen_day: 0,
+            add: Add::default(),
             wifi_ask: None,
             switch: vec![],
             locked: vec![],

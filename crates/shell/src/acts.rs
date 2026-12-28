@@ -63,6 +63,8 @@ impl App {
 
             // The apps kept next to the tray icons open on the screen they were clicked on.
             Act::App(id) if at.slot == Slot::Bar(Island::Tray) => self.app_here(&id, at.monitor),
+            // An app that has no window yet opens where its button was clicked.
+            Act::App(id) if matches!(at.slot, Slot::Bar(_)) && self.windows_of(&id, at.monitor).is_empty() => self.start_here(&id, at.monitor),
             Act::App(id) => self.app(&id, at.monitor),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
             Act::Launch(id) => self.launch(id, false),
@@ -89,6 +91,17 @@ impl App {
                 }
                 self.set(|c| c.bar.start_pins = Some(v));
             }
+            Act::OnBar(id, on) => self.put_on_bar(&id, on),
+            Act::AddView(v) => {
+                self.st.add.view = v;
+                self.st.drafts.insert(Field::Apps, TextBox::default());
+                self.dirty |= topic::VIEW | topic::EDIT;
+            }
+            Act::AddPlace(folder) => crate::shelf::choose(&self.link, folder),
+            Act::AddSite => self.add_step(Step::Site),
+            Act::AddRest => self.add_cancel(),
+            Act::Rename(id) => self.rename(id),
+            Act::ForgetApp(id) => self.forget_added(&id),
             Act::Uninstall(id) => {
                 self.expect();
                 self.close(false);
@@ -1086,6 +1099,14 @@ impl App {
         };
         match f {
             Field::Search | Field::Filter | Field::Clips | Field::Shelf => {}
+            Field::Apps => self.take_first(),
+            // Leaving the field gives it the name.
+            Field::AppName => self.add_step(Step::Rest),
+            Field::Site => {
+                if !text.is_empty() && !self.add_site(&text) {
+                    self.say(tr("That is no address of a website"), "");
+                }
+            }
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 let Some(e) = quickadd::parse(&text, today) else { return };
@@ -1210,6 +1231,7 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::AppName => self.named(&t),
             Field::Github => {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();

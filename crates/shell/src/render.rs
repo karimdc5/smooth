@@ -347,6 +347,25 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => What::Quick(Quick::Tray),
             }
         }
+        "add" | "add-drop" | "add-site" | "add-name" | "add-search" | "add-own" => {
+            shelf(st);
+            st.field = Some(Field::Apps);
+            match name {
+                "add-drop" => st.add.over = true,
+                "add-site" => (st.add.step, st.field) = (Step::Site, Some(Field::Site)),
+                "add-name" => {
+                    st.add.step = Step::Name(r"C:\Windows\regedit.exe".into());
+                    st.drafts.insert(Field::AppName, TextBox::new("My old game"));
+                    st.field = Some(Field::AppName);
+                }
+                "add-search" => {
+                    st.drafts.insert(Field::Apps, TextBox::new("st"));
+                }
+                "add-own" => st.add.view = smooth_core::catalog::View::Own,
+                _ => {}
+            }
+            What::Add
+        }
         "wifi" => What::Quick(Quick::Wifi),
         "bluetooth" => What::Quick(Quick::Bluetooth),
         "mixer" | "mixer-empty" => {
@@ -402,6 +421,39 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             _ => return None,
         },
     }])
+}
+
+/// Apps that many people have, and a few that nobody has.
+fn shelf(st: &mut State) {
+    let app = |id: &str, name: &str| os::apps::App { id: id.into(), name: name.into(), ..Default::default() };
+    st.apps.retain(|a| a.id != "Notes");
+    st.apps.extend([
+        app(crate::here::FIREFOX.id, "Firefox"),
+        app(crate::here::SPOTIFY.id, "Spotify"),
+        app("com.squirrel.Discord.Discord", "Discord"),
+        app(r"C:\Program Files (x86)\Steam\steam.exe", "Steam"),
+        app("Microsoft.Windows.Photos_8wekyb3d8bbwe!App", "Photos"),
+        app("Microsoft.WindowsStore_8wekyb3d8bbwe!App", "Microsoft Store"),
+        app("Microsoft.ScreenSketch_8wekyb3d8bbwe!App", "Snipping Tool"),
+        app("Microsoft.WindowsCamera_8wekyb3d8bbwe!App", "Camera"),
+        app("Microsoft.WindowsAlarms_8wekyb3d8bbwe!App", "Clock"),
+        app("Microsoft.WindowsSoundRecorder_8wekyb3d8bbwe!App", "Sound Recorder"),
+        app("steam://rungameid/0", "Harbour Lights"),
+        app("Uninstall", "Uninstall Harbour Lights"),
+        app(r"C:\Windows\System32\charmap.exe", "Character Map"),
+        app(r"C:\Windows\System32\cleanmgr.exe", "Disk Cleanup"),
+        app(r"C:\Windows\System32\mstsc.exe", "Remote Desktop"),
+    ]);
+    st.cfg.bar.added = [("https://example.com", "Recipes"), (r"C:\Windows\Web", "Pictures"), (r"C:\Windows\regedit.exe", "My old game")].map(|(a, b)| (a.to_string(), b.to_string())).into();
+    let all = std::mem::take(&mut st.apps);
+    st.apps = st.with_added(all);
+    st.cfg.bar.tray_pins.clear();
+    st.cfg.bar.seat_tray();
+    st.taskbar_pins.push("https://example.com".into());
+    let day = st.today();
+    for (id, secs) in [("MSEdge", 9000), (crate::here::SPOTIFY.id, 7000), ("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", 3000)] {
+        st.screen.add(day, id, secs);
+    }
 }
 
 /// The song of the demonstration, played by Spotify.
@@ -955,7 +1007,7 @@ mod tests {
         }
         let _queue = unsafe { CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA }) }.unwrap();
         let gfx = Gfx::new().unwrap();
-        let mut names: Vec<String> = ["home", "month", "notes", "start", "clips", "clips-pictures", "tray-pins", "wifi", "bluetooth", "sound", "mixer", "update", "spotify-lyrics", "ask-shelf", "ask-facts", "ask-style", "ask-folders", "ask-soul", "windows"].map(String::from).to_vec();
+        let mut names: Vec<String> = ["home", "month", "notes", "start", "add", "add-search", "clips", "clips-pictures", "tray-pins", "wifi", "bluetooth", "sound", "mixer", "update", "spotify-lyrics", "ask-shelf", "ask-facts", "ask-style", "ask-folders", "ask-soul", "windows"].map(String::from).to_vec();
         names.extend(Page::ALL.iter().map(|p| format!("settings-{p:?}").to_lowercase()));
         names.extend(Island::ALL.iter().map(|i| format!("widget-{i:?}").to_lowercase()));
         names.extend((0..views::tour::PAGES).map(|n| format!("tour{n}")));

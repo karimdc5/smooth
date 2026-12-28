@@ -76,6 +76,18 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             }
             v
         }
+        Menu::Added(id) => {
+            let pin = if st.on_bar(id) { i(g::UNPIN, tr("Unpin from the bar"), Act::OnBar(id.clone(), false)) } else { i(g::PIN, tr("Pin to the bar"), Act::OnBar(id.clone(), true)) };
+            vec![
+                i(g::WINDOW, tr("Open"), Act::Launch(id.clone())),
+                None,
+                pin,
+                i(g::EDIT, tr("Rename"), Act::Rename(id.clone())),
+                i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone())),
+                None,
+                bad(g::DELETE, tr("Remove from the list"), Act::ForgetApp(id.clone())),
+            ]
+        }
         Menu::Uninstall(id) => {
             // The question comes first, right under the pointer, so a second click hits nothing.
             let first = Item { glyph: QUESTION, label: question(st, id), act: Act::None, bad: false };
@@ -90,6 +102,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 v = vec![i(g::DOWNLOAD, tr("Update Smooth"), Act::Open(What::Update)), None];
             }
             v.extend([
+                i(g::ADD, tr("Add apps"), Act::Open(What::Add)),
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
                 i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Bar))),
                 None,

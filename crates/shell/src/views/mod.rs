@@ -1,4 +1,5 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
+pub mod add;
 pub mod bar;
 pub mod clips;
 pub mod gem;
@@ -63,6 +64,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Shot => tr("Screenshot").into(),
         What::Update => tr("New version").into(),
         What::Spotify => "Spotify".into(),
+        What::Add => tr("Add apps").into(),
         What::Quick(_) => tr("Quick settings").into(),
         What::Weather => tr("Weather").into(),
         What::Windows(id) => st.app_name(id),
@@ -102,6 +104,7 @@ pub fn topics(w: &What) -> u32 {
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
         What::Spotify => MEDIA | SOUND | ICONS | VIEW,
+        What::Add => APPS | ICONS | EDIT | VIEW,
         What::Switcher => VIEW | ICONS | EDIT,
         What::Quick(_) => SOUND | NET | POWER | TRAY | ICONS | VIEW | EDIT | TIMER,
         What::Weather => WEATHER,
@@ -163,6 +166,7 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
         What::Tour(n) => ("tour".into(), n.to_string()),
+        What::Add => ("add".into(), format!("{:?}{}", st.add.view, st.draft(Field::Apps).trim().is_empty())),
         What::Spotify => ("spotify".into(), spotify::words_of(st)),
         // A conversation grows in place; only the strip is another panel.
         What::Widget(I::LocalAi) => (format!("local{}", st.chat.lowered), format!("{}{:?}", st.chat.shelf, st.chat.core)),
@@ -192,6 +196,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
         What::Welcome(_) => welcome::SIZE,
         What::Tour(_) => tour::size(ctx),
+        What::Add => add::size(ctx),
     }
 }
 
@@ -242,6 +247,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Settings(p) => settings::draw(ui, *p),
         What::Welcome(n) => welcome::draw(ui, *n),
         What::Tour(n) => tour::draw(ui, *n),
+        What::Add => add::draw(ui),
     }
 }
 
@@ -254,6 +260,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::Quick(q) => quick::body(ui, *q),
         What::Settings(p) => settings::body(ui, *p),
         What::Tour(n) => tour::body(ui, *n),
+        What::Add => add::body(ui),
         What::Update => update::body(ui),
         What::Spotify => spotify::body(ui),
         What::Widget(Island::LocalAi) => local::body(ui),

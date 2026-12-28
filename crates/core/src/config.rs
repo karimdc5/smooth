@@ -200,6 +200,8 @@ pub struct Bar {
     pub hidden_apps: Vec<String>,
     pub icons: BTreeMap<String, String>,
     pub start_pins: Option<Vec<String>>,
+    /// What the user added to the list of apps: a path or an address, and its name.
+    pub added: BTreeMap<String, String>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
 }
@@ -356,6 +358,7 @@ impl Default for Bar {
             hidden_apps: vec![],
             icons: BTreeMap::new(),
             start_pins: None,
+            added: BTreeMap::new(),
             // These two are only there for whoever switches them on.
             tray_pins: ["spotify:off", "firefox:off"].map(String::from).to_vec(),
         }

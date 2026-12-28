@@ -304,7 +304,10 @@ pub fn launch(id: &str, admin: bool) -> bool {
     if id.starts_with("steam:") {
         return crate::util::open(id);
     }
-    let direct = id.contains(":\\");
+    if id.starts_with("https://") || id.starts_with("http://") {
+        return crate::util::open(id);
+    }
+    let direct = id.contains(":\\") || id.starts_with("\\\\");
     if admin && !direct {
         // Only a real program can be started as administrator.
         let target = item(id).ok().and_then(|i| i.cast::<IShellItem2>().ok()).map(|i| prop(&i, &PKEY_Link_TargetParsingPath)).unwrap_or_default();
@@ -396,6 +399,42 @@ fn link_target(lnk: &str) -> Option<String> {
         let i: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(lnk), None).ok()?;
         Some(prop(&i, &PKEY_Link_TargetParsingPath)).filter(|t| !t.is_empty())
     }
+}
+
+/// What to call something that the user points at, and what it starts. `None`: there is no such thing.
+pub fn shortcut(path: &str) -> Option<(String, Shortcut)> {
+    let at = Path::new(path);
+    if !at.exists() {
+        return None;
+    }
+    let own = |program: &str| Shortcut { id: path.into(), program: program.into(), file: path.into() };
+    if at.is_dir() {
+        return Some((at.file_name().map_or(path.into(), |n| n.to_string_lossy().into_owned()), own("")));
+    }
+    let stem = plain_name(&crate::util::file_stem(path));
+    match at.extension().map(|e| e.to_string_lossy().to_lowercase()).as_deref() {
+        Some("exe") => {
+            let name = crate::wins::describe(path);
+            Some((if name.trim().is_empty() { stem } else { name.trim().into() }, own(path)))
+        }
+        Some("url") => {
+            let text = String::from_utf8_lossy(&std::fs::read(path).ok()?).into_owned();
+            let to = text.lines().find_map(|l| l.trim().strip_prefix("URL=")).filter(|u| ["https://", "http://", STEAM].iter().any(|s| u.starts_with(s)));
+            Some((stem, to.map_or(own(""), |u| Shortcut { id: u.into(), program: String::new(), file: u.into() })))
+        }
+        Some("lnk") => unsafe {
+            let i: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
+            let (target, id) = (prop(&i, &PKEY_Link_TargetParsingPath), prop(&i, &PKEY_AppUserModel_ID));
+            let plain = prop(&i, &PKEY_Link_Arguments).is_empty() && target.contains(":\\");
+            Some((stem, Shortcut { id: if id.is_empty() { path.into() } else { id }, program: if plain { target } else { String::new() }, file: path.into() }))
+        },
+        _ => Some((stem, own(""))),
+    }
+}
+/// Without what Windows adds to the name of a new shortcut.
+fn plain_name(stem: &str) -> String {
+    let s = [" - Shortcut", " — skrót", " – skrót", " - skrót"].iter().find_map(|e| stem.strip_suffix(e)).unwrap_or(stem);
+    s.strip_suffix(".exe").unwrap_or(s).trim().to_string()
 }
 
 /// Put a shortcut to a program in a folder.
@@ -515,6 +554,30 @@ mod tests {
         let cmd = format!("{}\\system32\\cmd.exe", std::env::var("SystemRoot").unwrap());
         let v = own_targets(vec![(a("Build prompt", &cmd), true), (a("Mail", r"C:\B\brave.exe"), true), (a("Brave", r"C:\B\brave.exe"), false), (a("Discord", r"C:\D\Update.exe"), true)]);
         assert_eq!(v.iter().map(|a| a.target.is_empty()).collect::<Vec<_>>(), [true, true, false, false]);
+    }
+    #[test]
+    fn what_the_user_points_at_gets_a_name_and_a_start() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let dir = std::env::temp_dir().join(format!("smooth-added-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("My things")).unwrap();
+        let at = |n: &str| dir.join(n).to_string_lossy().into_owned();
+        let exe = format!("{}\\system32\\cmd.exe", std::env::var("SystemRoot").unwrap());
+        write_link(&dir.join("Plain.exe - Shortcut.lnk"), &exe, "", "").unwrap();
+        write_link(&dir.join("Told.lnk"), &exe, "/k ver", "").unwrap();
+        std::fs::write(dir.join("Page.url"), "[InternetShortcut]\r\nURL=https://example.com/a\r\n").unwrap();
+        std::fs::write(dir.join("Odd.url"), "[InternetShortcut]\r\nURL=file:///C:/a.exe\r\n").unwrap();
+        let (name, s) = shortcut(&at("Plain.exe - Shortcut.lnk")).unwrap();
+        assert_eq!((name.as_str(), s.program.to_lowercase()), ("Plain", exe.to_lowercase()));
+        let (name, s) = shortcut(&at("Told.lnk")).unwrap();
+        assert_eq!((name.as_str(), s.program.as_str(), s.file), ("Told", "", at("Told.lnk")), "what it is told must not be lost");
+        assert_eq!(shortcut(&at("Page.url")).unwrap().1.file, "https://example.com/a");
+        assert_eq!(shortcut(&at("Odd.url")).unwrap().1.file, at("Odd.url"), "other kinds of addresses are left to Windows");
+        let (name, s) = shortcut(&at("My things")).unwrap();
+        assert_eq!((name.as_str(), s.file), ("My things", at("My things")));
+        assert!(!shortcut(&exe).unwrap().0.is_empty());
+        assert!(shortcut(&at("gone.exe")).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn dir_watcher_hears_added_and_removed_shortcuts() {
