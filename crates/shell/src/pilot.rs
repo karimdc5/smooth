@@ -409,6 +409,8 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
     // A message to somebody: what went out to whom, fields that go to somebody the user did not name, and the app he opened.
     let mail = people::messaging(&task.goal);
     let (mut sent, mut strange, mut vouched, mut app) = (Vec::<(String, String)>::new(), vec![], vec![], String::new());
+    let (mut lost, mut looked) = (0, 0);
+    let aims = people::aim(&task.goal, &last.question);
     let own_words = |own: &[String]| if own.is_empty() { String::new() } else { format!("\n\n**{}** {}.", tr("I wrote these myself, so check them:"), own.join(", ")) };
     for _ in 0..STEPS {
         let taken = || stopped(watch::look(), !sent.iter().any(|s| s.1 == wrote) && last_did == "write" && !wrote.is_empty());
@@ -477,10 +479,26 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
         let head = format!("{}\n\nWHAT YOU KNOW ABOUT THE USER:\n{}\nWHAT THEY SAID BEFORE:\n{said}\n{papers}{from}\nWHAT WORKED BEFORE (hints on how things are done here; the user still is asked before anything is bought or deleted):\n{}\nTHE TASK, IN THE USER'S WORDS:\n{}\n{}", ask::today(r.around), r.facts, r.ways, task.goal, if task.goal == last.question { String::new() } else { format!("THE LAST THING THEY SAID:\n{}\n", last.question) }) + if mail { people::HOW } else { "" };
         let done = task.done.iter().rev().take(24).rev().enumerate().map(|(i, d)| format!("{}. {d}\n", i + 1)).collect::<String>();
         let now = format!("OTHER WINDOWS:\n{list}\nWHAT YOU DID SO FAR:\n{}\nTHE WINDOW {:?} SHOWS:\n{}\nEND OF THE WINDOW", if done.is_empty() { "nothing yet\n".into() } else { done }, task.title, if window == 0 { "(no window yet)" } else if look.is_empty() { "(nothing that can be read; use see)" } else { &look });
+        // Those who have not got it yet. If nobody can say who it is for, any name that the user said will do.
+        let open: Vec<&str> = aims.iter().filter(|a| !sent.iter().any(|x| people::known(&x.0, a))).map(|a| a.as_str()).collect();
+        let aim = if open.is_empty() { format!("{}\n{said}\n{}", task.goal, last.question) } else { open.join(" ") };
+        // He looked for them, and nobody by that name came up. The first time it may still be on its way.
+        if mail && looked > 0 && view.is_some() {
+            if view.as_ref().is_some_and(|v| v.things.iter().any(|t| !matches!(t.role, Role::Pick | Role::Field) && people::known(&t.name, &aim))) {
+                looked = 0;
+            } else if looked > 1 {
+                task.asked = true;
+                return tr("I cannot find that person there. What is their exact name in the app?").into();
+            } else {
+                looked += 1;
+                std::thread::sleep(Duration::from_millis(1500));
+                continue;
+            }
+        }
         // What he wrote into a chat goes out the way it did before, without thinking about it again.
         let post = || Some(&view.as_ref()?.things).filter(|_| mail && last_did == "write").and_then(|t| people::off_it_goes(t, &field, &wrote));
         let send = chat.as_ref().filter(|c| c.0 == window && last_did == "write").and_then(|c| send_it(&view.as_ref()?.things, &c.1, &c.2, &wrote)).or_else(post);
-        let Some(s) = send.or_else(|| next(r.brain, &head, &now, wanted)) else {
+        let Some(mut s) = send.or_else(|| next(r.brain, &head, &now, wanted)) else {
             if !wanted() {
                 return taken();
             }
@@ -545,6 +563,16 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
                 let theirs = format!("{}\n{said}\n{}\n{}", r.facts, task.goal, last.question);
                 let ordered = format!("{}\n{said}\n{}", task.goal, last.question);
                 let to = people::whom(t);
+                if let Some(why) = view.as_ref().filter(|_| mail && act == Act::Press).and_then(|v| people::not_them(&v.things, s.n, &aim)) {
+                    task.done.push(why);
+                    last_did.clear();
+                    lost += 1;
+                    if lost > 2 {
+                        task.asked = true;
+                        return tr("I cannot find that person there. What is their exact name in the app?").into();
+                    }
+                    continue;
+                }
                 if mail && act == Act::Press && !task.chose {
                     let all = view.as_ref().map(|v| people::alike(&v.things, s.n, &ordered)).unwrap_or_default();
                     if !all.is_empty() {
@@ -553,7 +581,7 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
                         return format!("{}\n\n{}", tr("More than one fits that name. Which one do you mean?"), all.iter().map(|n| format!("- {n}")).collect::<Vec<_>>().join("\n"));
                     }
                 }
-                if mail && act != Act::Press && !to.is_empty() && !people::known(&to, &ordered) && !vouched.contains(&to) {
+                if mail && act != Act::Press && !to.is_empty() && !people::known(&to, &aim) && !vouched.contains(&to) {
                     // The first time he may find the right one himself.
                     if !strange.contains(&to) {
                         strange.push(to.clone());
@@ -568,11 +596,32 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
                     }
                 }
                 // One message was wanted, and it is out.
-                if mail && act == Act::Write && sent.iter().any(|x| x.0 == t.name && (people::hands_same(&x.1, &s.text) || !people::several(&ordered))) {
+                if mail && act == Act::Write && open.is_empty() && sent.iter().any(|x| x.0 == t.name && (people::hands_same(&x.1, &s.text) || !people::several(&ordered))) {
                     return format!("{} “{}”.", tr("Sent:"), cut(&sent.iter().rev().find(|x| x.0 == t.name).unwrap().1, 300)) + &own_words(&own);
                 }
+                if act == Act::Write && s.text.is_empty() && (mail || t.value.is_empty()) {
+                    task.done.push("(nothing was written: text was empty. Put the words into text.)".into());
+                    last_did.clear();
+                    continue;
+                }
+                if mail && act == Act::Write && !to.is_empty() {
+                    s.text = people::bare_words(&s.text, &to);
+                    if people::nothing_to_say(&ordered, &to) {
+                        task.asked = true;
+                        task.done.push(format!("said: What should I write to {to}?"));
+                        return format!("{} {}?", tr("What should I write to"), cut(&to, 60));
+                    }
+                    // A small model may well copy what the other one wrote. Words of its own the user sees first.
+                    if !people::theirs(&s.text, &ordered) && !vouched.contains(&s.text) {
+                        match may(format!("{} “{}”?", tr("Send this to"), cut(&to, 60)), &s.text) {
+                            Some(true) => vouched.push(s.text.clone()),
+                            Some(false) => return format!("{} {}?", tr("What should I write to"), cut(&to, 60)),
+                            None => return taken(),
+                        }
+                    }
+                }
                 // What they said themselves needs no asking back.
-                let dictated = mail && people::dictated(if act == Act::Write { &s.text } else { &wrote }, &ordered);
+                let dictated = mail && people::theirs(if act == Act::Write { &s.text } else { &wrote }, &ordered);
                 if act == Act::Write && !dictated && (only_they_know(t, &format!("{theirs}\n{papers}")) || picks_a_day(t, &s.text, &theirs)) {
                     task.asked = true;
                     let q = question(&t.near).to_string();
@@ -629,7 +678,7 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
                 }
                 let v = view.as_mut().unwrap();
                 acted = true;
-                let posts = mail && act != Act::Write && last_did == "write" && !wrote.is_empty();
+                let posts = mail && act != Act::Write && people::in_the_box(&v.things, &field, &wrote);
                 let sends = !mail && act == Act::Press && last_did == "write" && any(&name, &["send", "reply"]);
                 let was = if sends { asked_there(&v.things, &wrote) } else { String::new() };
                 if act == Act::Write {
@@ -643,16 +692,25 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
                         v.write(s.n, &s.text, r.mouse, stop).map(|_| format!("wrote {:?} into {name:?}", cut(&s.text, 200)))
                     }
                 };
-                if posts && how.is_ok() && !v.things.iter().any(|t| t.name == field) {
-                    // It was something else that he pressed.
-                } else if posts && how.is_ok() {
+                if posts && how.is_ok() {
                     match left_field(window, &field, &wrote, wanted) {
                         true => {
                             sent.push((field.clone(), wrote.clone()));
+                            // One message was wanted, so there is nothing left to think about.
+                            if !people::several(&ordered) || aims.len() > 1 && aims.iter().all(|a| sent.iter().any(|x| people::known(&x.0, a))) {
+                                let to = v.things.iter().find(|t| t.name == field).map(people::whom).unwrap_or_default();
+                                task.trail.push(format!("sent the message with {} ({})", s.act, cut(&exe_name(&exe), 30)));
+                                task.done.push(format!("SENT {:?} with {field:?}.", cut(&wrote, 200)));
+                                let who = if to.is_empty() { tr("Sent:").to_string() } else { format!("{} **{to}**:", tr("Sent to")) };
+                                return format!("{who} “{wrote}”") + &own_words(&own);
+                            }
                             how = Ok(format!("SENT {:?} with {field:?}. It is out: never write it again. If that was the whole task, act is done now.", cut(&wrote, 200)));
                         }
                         false => how = Ok("(That did not send it. The words still stand in the field.)".into()),
                     }
+                }
+                if mail && act == Act::Write && how.is_ok() && to.is_empty() && t.role != Role::Button && any(&name, &["switcher", "search", "find", "szukaj"]) {
+                    looked = 1;
                 }
                 if sends && how.is_ok() {
                     chat = Some((window, field.clone(), name.clone()));
@@ -794,12 +852,15 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
                 task.done.push(t)
             }
             Err(Trouble::Stopped(_)) => return stopped(watch::look(), s.act == "write" && !wrote.is_empty()),
-            Err(t) => task.done.push(format!("{} {name:?}: did not work. {}", s.act, match t {
+            Err(t) => {
+                last_did.clear();
+                task.done.push(format!("{} {name:?}: did not work. {}", s.act, match t {
                 Trouble::Other => "Something else stands there now than what was written.",
                 Trouble::NoSuch => "It cannot be written into.",
                 Trouble::Held => "The pointer cannot be moved there.",
                 _ => "It is not there any more, or another window came to the front.",
-            })),
+                }))
+            }
         }
         if acted {
             // A new window that came of it is where it goes on.
@@ -955,8 +1016,11 @@ fn point(told: &str) -> Option<(f32, f32)> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
+    pub fn next_step(brain: &Brain, task: &str, now: &str) -> Say {
+        next(brain, task, now, || true).expect("no answer")
+    }
     fn thing(role: Role, near: &str, name: &str) -> Thing {
         Thing { role, near: near.into(), name: name.into(), ..Default::default() }
     }
