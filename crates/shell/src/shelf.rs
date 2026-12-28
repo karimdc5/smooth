@@ -261,6 +261,7 @@ impl App {
         true
     }
     pub fn rename(&mut self, id: String) {
+        self.commit_field();
         self.st.drafts.insert(Field::AppName, TextBox::new(&self.st.app_name(&id)));
         self.add_step(Step::Name(id));
         self.set_field(Some(Field::AppName));
@@ -274,10 +275,11 @@ impl App {
             Step::Site => Field::Site,
             Step::Name(_) => Field::AppName,
         };
-        self.st.add.step = s;
+        // First the field: leaving it is what saves a name, and that needs to know whose it is.
         if self.adding() {
             self.set_field(Some(field));
         }
+        self.st.add.step = s;
         self.dirty |= topic::VIEW | topic::EDIT;
     }
     /// Leave the website or the name as it was.
