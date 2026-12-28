@@ -62,6 +62,11 @@ switch ($Step) {
         Invoke-WebRequest $file.browser_download_url -OutFile $exe -UseBasicParsing
         $sum = 'sha256:' + (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
         if ($sum -ne $file.digest) { throw 'What arrived is not what was published' }
+        # The program may come from an older build, if the tag was set twice. The source next to it says which commit both are from.
+        $zip = "$dir\source.zip"
+        Invoke-WebRequest ($r.assets | Where-Object name -like '*-source.zip').browser_download_url -OutFile $zip -UseBasicParsing
+        $from = -join [char[]]([IO.File]::ReadAllBytes($zip) | Select-Object -Last 40)
+        if ($from -ne (git rev-parse "$tag^{commit}")) { throw "It was built from $from, and that is not what $tag stands for" }
         # Nothing about whoever makes the release. The name of the repository may well contain their name.
         $bytes = [IO.File]::ReadAllBytes($exe)
         $text = [Text.Encoding]::GetEncoding(28591).GetString($bytes)

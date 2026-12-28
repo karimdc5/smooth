@@ -58,7 +58,7 @@ So the program is `smooth-x64.exe` in a release, and there must never be a `smoo
 2026.12.1, which has one, cannot be published again.
 
 To take a release back, run `tools\release.ps1 hold`. Nobody is offered it from then on, and a copy that shows the offer already cannot fetch it.
-Nothing is deleted, and `publish` brings it back. Whoever has updated keeps it until a higher number is out: nobody goes back to a lower one.
+Nothing is deleted, and `publish` brings it back. Never set the tag of a version a second time: take the next number. Whoever has updated keeps it until a higher number is out: nobody goes back to a lower one.
 
 There is no key to sign with. Who can push
 to this repository can send an update to everybody who has Smooth, so whoever can should have two-factor authentication turned on.

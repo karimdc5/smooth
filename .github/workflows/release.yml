@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write
 
+# If a tag is set anew, the build of what it stood for before must not finish and take its place.
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   release:
     runs-on: windows-latest
