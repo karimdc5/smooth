@@ -60,6 +60,8 @@ pub enum Msg {
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
+    /// What the model on this computer says.
+    Answer(crate::ask::Answer),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
     Fetched(f32),

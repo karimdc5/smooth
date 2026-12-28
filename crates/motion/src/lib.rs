@@ -114,6 +114,28 @@ impl Animated {
     }
 }
 
+/// A movement that goes round and round: moments from 0 to 1 and the values reached there, with a
+/// soft start and stop at each. The last value is the first again, or it would jump.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cycle {
+    pub secs: f32,
+    pub keys: &'static [(f32, f32)],
+}
+
+impl Cycle {
+    /// The Bézier curve between two keys. With these points it is exactly `3t² - 2t³`.
+    pub const EASE: [(f32, f32); 2] = [(1.0 / 3.0, 0.0), (2.0 / 3.0, 1.0)];
+
+    /// Where it is after so many seconds.
+    pub fn at(&self, secs: f32) -> f32 {
+        let t = (secs / self.secs).rem_euclid(1.0);
+        let Some(i) = self.keys.iter().position(|k| k.0 > t) else { return self.keys.last().map_or(0.0, |k| k.1) };
+        let (Some(a), b) = (i.checked_sub(1).map(|i| self.keys[i]), self.keys[i]) else { return self.keys[i].1 };
+        let u = (t - a.0) / (b.0 - a.0);
+        a.1 + (b.1 - a.1) * u * u * (3.0 - 2.0 * u)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Style {
     #[default]
@@ -238,6 +260,14 @@ mod tests {
         let peak = (0..2000).map(|i| s.sample(0.0, 0.0, 1.0, i as f32 / 1000.0).0).fold(0.0, f32::max);
         assert!((peak - 1.0 - s.overshoot()).abs() < 1e-3);
         assert!((s.sample(0.0, 0.0, 1.0, 3.0).0 - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_cycle_goes_through_its_keys_and_round() {
+        let c = Cycle { secs: 2.0, keys: &[(0.0, 1.0), (0.25, 3.0), (1.0, 1.0)] };
+        for (t, v) in [(0.0, 1.0), (0.25, 2.0), (0.5, 3.0), (1.25, 2.0), (2.0, 1.0), (2.5, 3.0), (-1.5, 3.0)] {
+            assert!((c.at(t) - v).abs() < 1e-5, "{t}: {}", c.at(t));
+        }
     }
 
     #[test]

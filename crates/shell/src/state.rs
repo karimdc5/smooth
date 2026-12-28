@@ -116,6 +116,8 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// A question for the model on this computer.
+    Ask,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -164,6 +166,8 @@ pub enum Act {
     EndTask(String),
     EndProcess(u32),
     Window(isize),
+    /// Move it to the screen this was clicked on.
+    BringWindow(isize),
     CloseWindow(isize),
     Media(os::media::Cmd),
     /// Show or hide the words of the song.
@@ -195,6 +199,14 @@ pub enum Act {
     EventDelete(usize),
     Field(Field),
     Submit(Field),
+    /// Let the local model say no more.
+    StopAnswer,
+    /// Copy the answer with this number; the chat stays open.
+    CopyAnswer(usize),
+    /// Forget the conversation and begin another.
+    NewChat,
+    /// Make the chat a strip above the bar, or a window again.
+    LowerChat(bool),
     Slide(Slide),
     Result(usize),
     Session(Session),
@@ -414,6 +426,8 @@ pub struct State {
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
+    /// The conversation with the local model.
+    pub chat: crate::ask::Chat,
     pub github: Vec<(Date, u8, u32)>,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
@@ -505,6 +519,7 @@ impl State {
             screen: Default::default(),
             accounts: vec![],
             found: Default::default(),
+            chat: Default::default(),
             github: vec![],
             update: Update::default(),
             wallpaper: None,

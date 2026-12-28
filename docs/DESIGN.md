@@ -68,6 +68,12 @@ Three things move on layers of their own, so that they never have to know about 
   and hops.
 - The highlight of a button is squeezed, and a round light clipped to the button spreads from the click. It is thrown away afterwards.
 
+Rogue (`views/rogue.rs`) is somebody in a dark hood with headphones, all curves and no picture files. Where he is seen as a whole he is a puppet (`parts::Puppet`): each limb is painted once and then goes round in a cycle that the compositor runs.
+There are two such scenes, both only in the chat: a hologram on a ring before anything is said, and his desk with the laptop, between the conversation and the field,
+only while an answer is being made. The bar never shows either; `local::scene` decides. `smooth --render rogue out.png` shows him from up close.
+On the bar his face is always the same, at work too (`Look::Sly`). In the chat he makes others, with his eyes and a mark in the air, never a smile; which one follows from the conversation
+(`views/local.rs`), not from chance, so a repaint does not change it. `smooth --render faces out.png` shows them all.
+
 To put a moving value somewhere *at once*, start an animation of a millisecond (`glass::put`). Stopping the old one and setting the value looks right
 and is wrong now and then: the compositor skips a value it believes to be there already, and does not know where an animation has left it.
 For the same reason a spring from a value to the same value is not started at all.

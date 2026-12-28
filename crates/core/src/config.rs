@@ -102,6 +102,8 @@ pub enum Island {
     Headset,
     Network,
     Ai,
+    /// A question for the model on this computer.
+    LocalAi,
     Github,
     ScreenTime,
     Wallpaper,
@@ -110,7 +112,7 @@ pub enum Island {
 
 impl Island {
     pub const ALL: &'static [Island] =
-        &[Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Headset, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Tray];
+        &[Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Headset, Island::Network, Island::Ai, Island::LocalAi, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Tray];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
@@ -172,6 +174,9 @@ pub struct Look {
 pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
+    /// Whether the local AI island has been put on the bar once. After that it is up to the user.
+    #[serde(default)]
+    pub local_ai_added: bool,
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
@@ -325,7 +330,8 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Headset, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Headset, Memory, Cpu, Status, Pill, Apps, LocalAi, Ai],
+            local_ai_added: true,
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -432,6 +438,10 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
+        if !std::mem::replace(&mut self.bar.local_ai_added, true) && !self.bar.order.contains(&Island::LocalAi) {
+            let at = self.bar.order.iter().position(|i| *i == Island::Ai).unwrap_or(self.bar.order.len());
+            self.bar.order.insert(at, Island::LocalAi);
+        }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
@@ -494,6 +504,13 @@ mod tests {
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+    }
+    #[test]
+    fn local_ai_comes_once_and_stays_off_when_switched_off() {
+        let mut c = Config::parse("[bar]\norder = [\"headset\", \"status\", \"pill\", \"apps\", \"ai\"]");
+        assert_eq!(c.bar.order, [Island::Headset, Island::Status, Island::Pill, Island::Apps, Island::LocalAi, Island::Ai]);
+        c.bar.order.retain(|i| *i != Island::LocalAi);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]
     fn one_bad_value_costs_one_value() {

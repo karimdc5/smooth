@@ -81,7 +81,11 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, it says them when pointed at.
-        s.tip = (i == Island::Ai && st.cfg.ai.detail == Detail::Rings).then(|| s.detail.clone());
+        s.tip = match i {
+            Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
+            Island::LocalAi => Some(s.label.clone()),
+            _ => None,
+        };
     }
     island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
 }
@@ -103,6 +107,8 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::LocalAi if st.chat.busy => tr("Thinking…").into(),
+        Island::LocalAi if st.chat.unread => tr("The answer is ready").into(),
         Island::Headset => st.headset.map_or_else(|| tr("Headset").to_string(), |p| format!("{} {p}%", tr("Headset"))),
         _ => String::new(),
     }
@@ -139,6 +145,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
+        Island::LocalAi => w("Ask local AI"),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
@@ -338,6 +345,16 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             });
             f.gap(6.0);
             return;
+        }
+        // Only his face, whether he is at work or not, and a light that says that he has answered.
+        Island::LocalAi => {
+            return f.add(f.h, |ui, r| {
+                // Not painted but a sprite, because he moves when he is pointed at.
+                ui.out.sprites.push(Sprite { key: "rogue".into(), r: r.center(40.0, 40.0), draw: Drawn::Face, magnify: false });
+                if st.chat.unread {
+                    ui.out.sprites.push(Sprite { key: "unread".into(), r: rect(r.cx() + 5.5, r.cy() + 4.5, 11.0, 11.0), draw: Drawn::Light(c.solid, c.good), magnify: false });
+                }
+            })
         }
         _ => {}
     }

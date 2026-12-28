@@ -46,6 +46,8 @@ pub enum Tick {
     /// Something the pill shows has run out.
     Pill,
     Windows,
+    /// This window has arrived on another screen.
+    Brought(isize),
     /// Is anything covering a screen?
     Look,
     Cover,
@@ -588,6 +590,14 @@ impl App {
                 self.windows();
                 self.look_around();
             }
+            Tick::Brought(h) => {
+                self.windows();
+                self.look_around();
+                for s in &mut self.screens {
+                    s.renew(h);
+                }
+                self.dirty |= topic::VIEW;
+            }
             Tick::Passing => {
                 if let Some(p) = self.passing.take() {
                     let ours = self.screens.iter().any(|s| s.input == p.holder);
@@ -712,8 +722,14 @@ impl App {
                     self.tray_foreground(false);
                     return;
                 }
-                // Clicking anywhere else closes what is open.
-                if !on && !self.soft && self.shown.panel.is_some() && !matches!(self.panel(), Some(What::Switcher | What::Welcome(_))) {
+                // Clicking anywhere else closes what is open, but a chat goes on next to other work.
+                if !on && self.chatting() {
+                    self.close_menu();
+                    let front = wins::foreground();
+                    if !self.screens.iter().any(|s| s.input == front) {
+                        self.set_field(None);
+                    }
+                } else if !on && !self.soft && self.shown.panel.is_some() && !matches!(self.panel(), Some(What::Switcher | What::Welcome(_))) {
                     self.close(false);
                 } else if !on {
                     self.close_menu();
@@ -1071,6 +1087,13 @@ impl App {
                 }
                 self.limits();
             }
+            Msg::Answer(a) => {
+                let open = self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Widget(Island::LocalAi)));
+                let seen = open && !st.chat.lowered;
+                if st.chat.hear(a, seen) {
+                    self.dirty |= topic::ASK;
+                }
+            }
             Msg::Release(a) => self.newest(a),
             Msg::Fetched(v) => {
                 if st.update.busy() {
@@ -1400,6 +1423,11 @@ impl App {
                 self.after(Tick::Look, 400);
             }
         }
+        // The chat stays beside other windows, but not in front of a film.
+        let ours = self.screens.iter().any(|s| s.input == front);
+        if self.chatting() && !ours && self.shown.panel.as_ref().is_some_and(|p| covered.contains(&p.monitor)) {
+            self.close(false);
+        }
         self.covered = covered;
         self.aside();
     }
@@ -1501,6 +1529,36 @@ impl App {
     pub fn panel(&self) -> Option<&What> {
         self.shown.panel.as_ref().map(|p| &p.what)
     }
+    /// Whether the chat with the local model is open, as a window or as a strip.
+    pub fn chatting(&self) -> bool {
+        matches!(self.panel(), Some(What::Widget(Island::LocalAi)))
+    }
+    /// The user goes on to a window: what is open closes, except for the chat.
+    pub fn move_on(&mut self) {
+        if self.chatting() {
+            self.close_menu();
+        } else {
+            self.close(false);
+        }
+    }
+    /// The chat is about to be typed in, perhaps while another program has the keyboard: take it.
+    pub fn type_here(&mut self, input: isize) {
+        let front = wins::foreground();
+        if self.chatting() && front != input && !self.run.hands_off {
+            if !self.screens.iter().any(|s| s.input == front) {
+                self.before = front;
+            }
+            win::focus(input);
+        }
+    }
+    /// Return the keyboard to whoever had it before, if it is still ours.
+    pub fn hand_back(&mut self) {
+        let front = wins::foreground();
+        if self.before != 0 && self.screens.iter().any(|s| s.input == front) && wins::exists(self.before) {
+            wins::activate(self.before);
+        }
+        self.before = 0;
+    }
     /// The screen to open something on when nobody said which.
     pub fn here(&self) -> isize {
         let (x, y) = util::cursor();
@@ -1556,6 +1614,12 @@ impl App {
         }
         if fresh || was {
             self.prepare(&what);
+        }
+        if self.chatting() {
+            (self.st.chat.lowered, self.st.chat.unread) = (false, false);
+            self.st.chat.visits += 1;
+            self.set_field(Some(Field::Ask));
+            self.dirty |= topic::ASK;
         }
         self.dirty |= topic::VIEW;
         if what != What::Switcher && !self.run.hands_off {

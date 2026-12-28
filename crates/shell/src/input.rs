@@ -51,6 +51,8 @@ const TAKE_DRAG: f32 = 6.0;
 const WINDOW_DRAG: f32 = 14.0;
 /// How far one notch of the wheel scrolls.
 const NOTCH: f32 = 92.0;
+/// How far Page Up and Page Down go in the chat.
+const PAGE: f32 = 320.0;
 
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
@@ -239,12 +241,18 @@ impl App {
                 if slot == Slot::Bar(Island::Apps) {
                     self.screens[k].magnify(None, self.motion);
                 }
+                if slot == Slot::Bar(Island::LocalAi) {
+                    let _ = self.screens[k].with(&self.st, self.motion, slot, |cx, s| s.page.notice(cx, false));
+                }
             }
         }
         if let Some((_, slot, place)) = hit {
             let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
             if let (Slot::Bar(i), true) = (slot, was.is_none_or(|w| (w.0, w.1) != (win, slot))) {
                 self.screens[n].lift(&self.st, i, true, self.motion);
+                if i == Island::LocalAi {
+                    let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.notice(cx, true));
+                }
             }
             if over_apps && !matches!(was, Some((w, Slot::Bar(Island::Apps), _)) if w == win) {
                 self.screens[n].magnify(at.map(|a| a.0), self.motion);
@@ -355,6 +363,9 @@ impl App {
                 self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
             } else {
                 self.set_field(self.home_field());
+                if self.st.field == Some(Field::Ask) {
+                    self.type_here(h);
+                }
             }
             return;
         };
@@ -376,6 +387,7 @@ impl App {
             }
             (Act::Field(f), Button::Left) => {
                 self.set_field(Some(*f));
+                self.type_here(h);
                 self.place_caret(n, slot, *f, x, win::held(VK_SHIFT));
                 Grab::Text(*f, slot)
             }
@@ -648,6 +660,7 @@ impl App {
         match self.panel()? {
             What::Start => Some(Field::Search),
             What::Clips => Some(Field::Clips),
+            What::Widget(Island::LocalAi) if !self.st.chat.lowered => Some(Field::Ask),
             _ => None,
         }
     }
@@ -763,6 +776,16 @@ impl App {
                 return;
             }
             _ if self.clips_key(k, ctrl) => return,
+            VK_PRIOR | VK_NEXT if self.chatting() && !menu => {
+                if let Some((n, slot)) = self.front() {
+                    let by = if k == VK_PRIOR { -PAGE } else { PAGE };
+                    let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
+                        let what = s.what.clone();
+                        s.page.scroll(cx, &what, by)
+                    });
+                }
+                return;
+            }
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
             VK_UP | VK_DOWN if searching && self.focus.is_none() => {
@@ -978,7 +1001,7 @@ impl App {
         };
         match k {
             Key::Win => {
-                if self.shown.panel.is_some() && !self.soft && self.panel() != Some(&What::Start) {
+                if self.shown.panel.is_some() && !self.soft && self.panel() != Some(&What::Start) && !self.chatting() {
                     self.close(true)
                 } else {
                     toggle(self, What::Start)
@@ -1051,6 +1074,10 @@ impl App {
     }
     fn switch_key(&mut self, k: VIRTUAL_KEY) {
         let filter = !self.st.draft(Field::Filter).is_empty();
+        // Alt is held: Alt+; brings the chosen window to this screen. ; never goes into the filter.
+        if k == VK_OEM_1 {
+            return self.bring_selected();
+        }
         match k {
             VK_ESCAPE => return self.end_switch(),
             VK_LEFT => return self.choose(-1),
@@ -1084,12 +1111,20 @@ impl App {
         }
         self.filter_switcher();
     }
+    /// Alt+; in the switcher: the chosen window comes to the screen the switcher is on. The switcher stays open.
+    fn bring_selected(&mut self) {
+        let Some(h) = self.st.switch.get(self.st.selected).copied() else { return };
+        let at = self.keyboard();
+        if self.st.wins.iter().any(|w| w.hwnd == h && w.monitor != at.monitor) {
+            self.act(Act::BringWindow(h), at);
+        }
+    }
     /// One row up or down.
     fn go_switcher(&mut self, dy: f32) {
         let Some((n, slot)) = self.front() else { return };
         let Some(s) = self.screens[n].surface(slot) else { return };
         let Some(here) = s.page.out.spots.get(self.st.selected).map(|s| s.r) else { return };
-        let best = s.page.out.spots.iter().enumerate().filter(|(_, s)| (s.r.y - here.y) * dy > 1.0).min_by(|a, b| {
+        let best = s.page.out.spots.iter().enumerate().filter(|(_, s)| matches!(s.act, Act::Window(_)) && (s.r.y - here.y) * dy > 1.0).min_by(|a, b| {
             let d = |r: &Rect| (r.y - here.y).abs() * 10.0 + (r.cx() - here.cx()).abs();
             d(&a.1.r).total_cmp(&d(&b.1.r))
         });

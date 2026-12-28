@@ -390,6 +390,7 @@ impl Overlay {
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
+                What::Widget(Island::LocalAi) => layout::chat(st, cx.ctx, p.from, s),
                 w if st.cfg.bar.floating_panels && panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
@@ -516,6 +517,13 @@ impl Overlay {
             self.thumbs_at = None;
         } else {
             self.thumbs_at = Some(Instant::now() + if self.sheet.is_some() { motion.content_out() / 2 } else { motion.popover() });
+        }
+    }
+    /// A window has another size, so its picture has to be fitted into its place again.
+    pub fn renew(&mut self, win: isize) {
+        if self.thumbs.forget(win) {
+            let list = self.wanted_pictures();
+            self.thumbs.show(&list, 9.0 * self.scale);
         }
     }
     fn wanted_pictures(&self) -> Vec<(isize, Rect)> {
@@ -722,9 +730,9 @@ impl Overlay {
         }
         let _ = self.touch.at(x * self.scale, if st.cfg.bar.edge == Edge::Bottom { self.m.h as f32 } else { 0.0 }, time);
     }
-    /// An island rises to meet the pointer.
+    /// An island rises to meet the pointer. Rogue moves by himself instead.
     pub fn lift(&self, st: &State, i: Island, up: bool, motion: Motion) {
-        let Some(s) = self.surface(Slot::Bar(i)).filter(|s| i != Island::Apps && (!up || matches!(s.what, What::Island(_)))) else { return };
+        let Some(s) = self.surface(Slot::Bar(i)).filter(|s| !matches!(i, Island::Apps | Island::LocalAi) && (!up || matches!(s.what, What::Island(_)))) else { return };
         let dy = if st.cfg.bar.edge == Edge::Bottom { -3.0 } else { 3.0 } * self.scale;
         let _ = s.glass.lift(if up && !motion.reduced { dy.round() } else { 0.0 }, motion.follow());
     }

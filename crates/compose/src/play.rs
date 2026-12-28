@@ -2,7 +2,7 @@
 //! light spreading from a click. All of it runs in the compositor. Sizes are physical pixels.
 use crate::glass::{fade, go, scale, single, span, ui_color, Glass};
 use crate::{Bitmap, Gfx, Painter};
-use smooth_motion::Spring;
+use smooth_motion::{Cycle, Spring};
 use smooth_shapes::color::Color;
 use smooth_shapes::Rect;
 use std::cell::Cell;
@@ -91,6 +91,24 @@ pub fn dip(v: &Visual, down: f32, on: Option<Spring>) -> Result<()> {
     a.SetInitialVelocity(down * s.omega * 1.7)?;
     v.StartAnimation(h!("Offset.Y"), &a)?;
     scale(v, None, 1.0, on, Duration::ZERO)
+}
+
+/// Look up at somebody: a small jump and a shake of the head, which then stays tilted by `degrees`.
+/// It starts from wherever the visual is, so it can be interrupted; its centre point is the neck.
+pub fn nod(v: &Visual, up: f32, degrees: f32, time: Duration) -> Result<()> {
+    let c = v.Compositor()?;
+    let [a, b] = Cycle::EASE;
+    let ease = c.CreateCubicBezierEasingFunction(Vector2 { X: a.0, Y: a.1 }, Vector2 { X: b.0, Y: b.1 })?;
+    let move_through = |name: &HSTRING, keys: &[(f32, f32)]| -> Result<()> {
+        let a = c.CreateScalarKeyFrameAnimation()?;
+        for (t, x) in keys {
+            a.InsertKeyFrameWithEasingFunction(*t, *x, &ease)?;
+        }
+        a.SetDuration(span(time))?;
+        v.StartAnimation(name, &a)
+    };
+    move_through(h!("Offset.Y"), &[(0.28, -up), (0.56, 0.0), (0.76, -up * 0.35), (1.0, 0.0)])?;
+    move_through(h!("RotationAngleInDegrees"), &[(0.28, degrees * 1.5), (0.62, -degrees), (1.0, degrees)])
 }
 
 /// Round light, fading towards its rim.

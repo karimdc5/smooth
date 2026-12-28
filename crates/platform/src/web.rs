@@ -35,6 +35,47 @@ fn status(code: u32) -> HRESULT {
     HRESULT(0x8019_0000u32 as i32 | code as i32)
 }
 
+/// Nobody is listening there.
+pub fn refused(e: &Error) -> bool {
+    // ERROR_WINHTTP_CANNOT_CONNECT, 12029.
+    e.code() == HRESULT(0x8007_2EFDu32 as i32)
+}
+
+/// Send JSON to a program on this very computer and hear its answer piece by piece, as it comes.
+/// It never leaves the machine, so it may travel unencrypted. `heard` returns whether to go on.
+pub fn post_here(port: u16, path: &str, json: &str, mut heard: impl FnMut(&[u8]) -> bool) -> Result<()> {
+    unsafe {
+        let agent = HSTRING::from(concat!("Smooth/", env!("CARGO_PKG_VERSION")));
+        let s = Handle::new(WinHttpOpen(&agent, WINHTTP_ACCESS_TYPE_NO_PROXY, None, None, 0))?;
+        // The first piece may take minutes: a large model has to be read from the disk.
+        WinHttpSetTimeouts(s.0, 5000, 5000, 10000, 300_000)?;
+        let c = Handle::new(WinHttpConnect(s.0, w!("127.0.0.1"), port, 0))?;
+        let r = Handle::new(WinHttpOpenRequest(c.0, w!("POST"), &HSTRING::from(path), None, None, std::ptr::null(), Default::default()))?;
+        let head: Vec<u16> = "Content-Type: application/json\r\n".encode_utf16().collect();
+        WinHttpSendRequest(r.0, Some(&head), Some(json.as_ptr() as _), json.len() as u32, json.len() as u32, 0)?;
+        WinHttpReceiveResponse(r.0, std::ptr::null_mut())?;
+        let (mut code, mut n) = (0u32, 4u32);
+        WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, None, Some(&mut code as *mut _ as _), &mut n, std::ptr::null_mut())?;
+        if code != 200 {
+            return Err(Error::new(status(code), format!("HTTP {code}")));
+        }
+        let mut b = [0u8; 4096];
+        loop {
+            // Asked first, or reading might wait until the whole buffer is full.
+            let mut there = 0;
+            WinHttpQueryDataAvailable(r.0, &mut there)?;
+            if there == 0 {
+                return Ok(());
+            }
+            let mut n = 0;
+            WinHttpReadData(r.0, b.as_mut_ptr() as _, there.min(b.len() as u32), &mut n)?;
+            if n == 0 || !heard(&b[..n as usize]) {
+                return Ok(());
+            }
+        }
+    }
+}
+
 /// Not more than about `limit` bytes. `so_far` hears how many there are.
 pub fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
     unsafe {

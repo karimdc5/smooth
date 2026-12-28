@@ -5,6 +5,7 @@ use crate::overlay::{grows_from, panel_owner, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
+use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
@@ -35,7 +36,7 @@ impl App {
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
-                    self.close(false);
+                    self.move_on();
                 }
                 self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
             }
@@ -46,7 +47,9 @@ impl App {
                 self.open(w, Some(at.monitor), from)
             }
             Act::Toggle(w) => {
-                if self.is_open(&w, at.monitor) && !self.soft {
+                // The face on the bar brings a lowered chat back up.
+                let strip = self.chatting() && self.st.chat.lowered;
+                if self.is_open(&w, at.monitor) && !self.soft && !strip {
                     self.close(true)
                 } else {
                     let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
@@ -120,6 +123,22 @@ impl App {
             Act::Window(h) => {
                 self.close(false);
                 wins::activate(h);
+            }
+            // The switcher stays open, and who has the keyboard does not change.
+            Act::BringWindow(h) => {
+                let middle = self.screens.iter().find(|s| s.m.id == at.monitor).map(|s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
+                if let Some(to) = middle.and_then(|(x, y)| wins::landing(h, x, y)) {
+                    if wins::move_to(h, &to) {
+                        if let Some(w) = self.st.wins.iter_mut().find(|w| w.hwnd == h) {
+                            w.monitor = to.monitor;
+                        }
+                        self.dirty |= topic::VIEW;
+                        // It takes its new place and size in its own time.
+                        self.later(Tick::Brought(h), 300);
+                    } else {
+                        self.say(tr("This window stays where it is"), tr("It runs as administrator, so Windows does not let others move it."));
+                    }
+                }
             }
             Act::CloseWindow(h) => {
                 wins::close(h);
@@ -254,6 +273,29 @@ impl App {
             }
             Act::Field(f) => self.set_field(Some(f)),
             Act::Submit(f) => self.submit(f),
+            Act::StopAnswer => {
+                crate::ask::stop();
+                self.st.chat.busy = false;
+                self.dirty |= topic::ASK;
+            }
+            Act::CopyAnswer(i) => {
+                if self.st.chat.turns.get(i).is_some_and(|t| self.copy(&t.answer)) {
+                    self.st.chat.copied = Some(i);
+                    self.dirty |= topic::ASK;
+                }
+            }
+            Act::NewChat => {
+                crate::ask::stop();
+                self.st.chat.renew();
+                self.open(What::Widget(Island::LocalAi), Some(at.monitor), None);
+            }
+            Act::LowerChat(true) => {
+                self.st.chat.lowered = true;
+                self.set_field(None);
+                self.dirty |= topic::ASK;
+                self.hand_back();
+            }
+            Act::LowerChat(false) => self.open(What::Widget(Island::LocalAi), Some(at.monitor), None),
             Act::Result(i) => {
                 if let Some(h) = self.st.results.get(i).cloned() {
                     self.act(h.act, at);
@@ -432,18 +474,18 @@ impl App {
         };
         match front.filter(|_| !away) {
             Some(i) if w.len() == 1 => {
-                self.close(false);
+                self.move_on();
                 self.poke(id, Poke::Dip);
                 wins::minimize(w[i]);
             }
             Some(_) => {
-                self.close(false);
+                self.move_on();
                 self.poke(id, Poke::Hop(STEP));
                 // The one at the very back comes next, so clicking again goes through all of them.
                 wins::activate(*w.last().unwrap());
             }
             None => {
-                self.close(false);
+                self.move_on();
                 self.poke(id, Poke::Hop(STEP));
                 wins::activate(first);
             }
@@ -456,13 +498,13 @@ impl App {
         let Some(w) = smooth_core::tasks::to_show(&all, self.st.active) else {
             return self.launch(id.to_string(), false);
         };
-        self.close(false);
+        self.move_on();
         self.poke(id, Poke::Hop(STEP));
         wins::activate(w);
     }
     fn launch(&mut self, id: String, admin: bool) {
         self.expect();
-        self.close(false);
+        self.move_on();
         self.starts(&id);
         util::thread("launch", move || {
             apps::launch(&id, admin);
@@ -596,6 +638,13 @@ impl App {
                     });
                 } else if !from.is_empty() {
                     self.say(tr("There is no such file"), &from);
+                }
+            }
+            Field::Ask => {
+                if !text.is_empty() && !self.st.chat.busy {
+                    self.st.chat.ask(&self.link, text);
+                    clear(self);
+                    self.dirty |= topic::ASK;
                 }
             }
             Field::Name | Field::Font | Field::Github => self.set_field(None),

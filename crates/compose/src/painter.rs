@@ -173,6 +173,87 @@ impl Bitmap {
     }
 }
 
+type Point = (f32, f32);
+
+/// A shape made of curves.
+#[derive(Clone, Debug)]
+pub struct Outline {
+    from: Point,
+    /// Two points that pull and the one that is reached.
+    curves: Vec<[Point; 3]>,
+    closed: bool,
+}
+impl Outline {
+    pub fn from(x: f32, y: f32) -> Outline {
+        Outline { from: (x, y), curves: vec![], closed: false }
+    }
+    pub fn curve(mut self, a: Point, b: Point, to: Point) -> Outline {
+        self.curves.push([a, b, to]);
+        self
+    }
+    pub fn line(self, x: f32, y: f32) -> Outline {
+        let a = self.curves.last().map_or(self.from, |c| c[2]);
+        self.curve(a, (x, y), (x, y))
+    }
+    pub fn close(mut self) -> Outline {
+        self.closed = true;
+        self
+    }
+    pub fn oval(x: f32, y: f32, rx: f32, ry: f32) -> Outline {
+        // What makes four curves a circle.
+        let (kx, ky) = (rx * 0.5523, ry * 0.5523);
+        Outline::from(x - rx, y)
+            .curve((x - rx, y - ky), (x - kx, y - ry), (x, y - ry))
+            .curve((x + kx, y - ry), (x + rx, y - ky), (x + rx, y))
+            .curve((x + rx, y + ky), (x + kx, y + ry), (x, y + ry))
+            .curve((x - kx, y + ry), (x - rx, y + ky), (x - rx, y))
+            .close()
+    }
+    /// These corners, each rounded off `soft` before it.
+    pub fn corners(points: &[Point], soft: f32) -> Outline {
+        let n = points.len();
+        let toward = |a: Point, b: Point, d: f32| {
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let t = (d / dx.hypot(dy).max(1e-6)).min(0.5);
+            (a.0 + dx * t, a.1 + dy * t)
+        };
+        let start = toward(points[0], points[1 % n], soft);
+        let mut o = Outline::from(start.0, start.1);
+        for i in 1..=n {
+            let (before, at, after) = (points[i - 1], points[i % n], points[(i + 1) % n]);
+            let (a, b) = (toward(at, before, soft), toward(at, after, soft));
+            o = o.line(a.0, a.1).curve(toward(a, at, soft * 0.56), toward(b, at, soft * 0.56), b);
+        }
+        o.close()
+    }
+}
+
+/// What a shape is filled with.
+#[derive(Clone, Copy)]
+pub enum Paint<'s> {
+    Flat(Color),
+    /// From one point to another.
+    Linear(&'s [(f32, Color)], Point, Point),
+    /// From a point outwards, as far as `reach` to the side and up.
+    Radial(&'s [(f32, Color)], Point, Point),
+}
+
+/// How something is held, compared with how it was drawn.
+#[derive(Clone, Copy, Debug)]
+pub struct Pose {
+    pub to: Point,
+    pub scale: Point,
+    pub degrees: f32,
+    /// What it turns and grows around.
+    pub pivot: Point,
+    pub opacity: f32,
+}
+impl Default for Pose {
+    fn default() -> Pose {
+        Pose { to: (0.0, 0.0), scale: (1.0, 1.0), degrees: 0.0, pivot: (0.0, 0.0), opacity: 1.0 }
+    }
+}
+
 pub struct Painter<'a> {
     dc: &'a ID2D1DeviceContext,
     gfx: &'a Gfx,
@@ -215,10 +296,13 @@ impl<'a> Painter<'a> {
     fn brush(&self, col: Color) -> Option<ID2D1SolidColorBrush> {
         unsafe { self.dc.CreateSolidColorBrush(&c(col), None).ok() }
     }
+    fn stops(&self, stops: &[(f32, Color)]) -> Option<ID2D1GradientStopCollection> {
+        let s: Vec<_> = stops.iter().map(|s| D2D1_GRADIENT_STOP { position: s.0, color: c(s.1) }).collect();
+        unsafe { self.dc.cast::<ID2D1RenderTarget>().ok()?.CreateGradientStopCollection(&s, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok() }
+    }
     fn gradient(&self, stops: &[(f32, Color)], a: (f32, f32), b: (f32, f32)) -> Option<ID2D1LinearGradientBrush> {
         unsafe {
-            let s: Vec<_> = stops.iter().map(|s| D2D1_GRADIENT_STOP { position: s.0, color: c(s.1) }).collect();
-            let col = self.dc.cast::<ID2D1RenderTarget>().ok()?.CreateGradientStopCollection(&s, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()?;
+            let col = self.stops(stops)?;
             self.dc.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: v2(a.0, a.1), endPoint: v2(b.0, b.1) }, None, &col).ok()
         }
     }
@@ -257,6 +341,79 @@ impl<'a> Painter<'a> {
             build(&s);
             s.Close().ok()?;
             Some(g)
+        }
+    }
+    fn outline(&self, o: &Outline) -> Option<ID2D1PathGeometry1> {
+        self.path(|s| unsafe {
+            s.BeginFigure(v2(o.from.0, o.from.1), D2D1_FIGURE_BEGIN_FILLED);
+            for [a, b, c] in &o.curves {
+                s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v2(a.0, a.1), point2: v2(b.0, b.1), point3: v2(c.0, c.1) });
+            }
+            s.EndFigure(if o.closed { D2D1_FIGURE_END_CLOSED } else { D2D1_FIGURE_END_OPEN });
+        })
+    }
+    fn pigment(&self, paint: &Paint) -> Option<ID2D1Brush> {
+        match *paint {
+            Paint::Flat(col) => self.brush(col)?.cast().ok(),
+            Paint::Linear(stops, a, b) => self.gradient(stops, a, b)?.cast().ok(),
+            Paint::Radial(stops, at, reach) => unsafe {
+                let props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: v2(at.0, at.1), gradientOriginOffset: v2(0.0, 0.0), radiusX: reach.0, radiusY: reach.1 };
+                self.dc.CreateRadialGradientBrush(&props, None, &self.stops(stops)?).ok()?.cast().ok()
+            },
+        }
+    }
+    /// Fill a drawn shape.
+    pub fn draw(&self, o: &Outline, paint: Paint) {
+        if let (Some(g), Some(b)) = (self.outline(o), self.pigment(&paint)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
+        }
+    }
+    /// Go along a drawn shape with a round brush.
+    pub fn trace(&self, o: &Outline, width: f32, paint: Paint) {
+        if let (Some(g), Some(b)) = (self.outline(o), self.pigment(&paint)) {
+            unsafe { self.dc.DrawGeometry(&g, &b, width, &self.gfx.shared.round) }
+        }
+    }
+    /// Draw only what falls inside a shape; its edge stays smooth.
+    pub fn within(&mut self, o: &Outline, draw: impl FnOnce(&mut Painter)) {
+        if let Some(g) = self.outline(o) {
+            self.layered(g.cast().ok(), 1.0, || draw(&mut self.again(self.base, self.scale)));
+        }
+    }
+    /// Draw with units and an angle of its own: `pose.pivot` stays where it is, but for `pose.to`.
+    pub fn posed(&mut self, pose: Pose, draw: impl FnOnce(&mut Painter)) {
+        let (x, y) = pose.pivot;
+        let scale = Matrix3x2 { M11: pose.scale.0, M12: 0.0, M21: 0.0, M22: pose.scale.1, M31: 0.0, M32: 0.0 };
+        let m = Matrix3x2::translation(-x, -y) * scale * Matrix3x2::rotation(pose.degrees) * Matrix3x2::translation(x + pose.to.0, y + pose.to.1) * self.base;
+        let all = || draw(&mut self.again(m, self.scale * pose.scale.0));
+        if pose.opacity < 1.0 {
+            self.layered(None, pose.opacity, all);
+        } else {
+            all();
+        }
+        unsafe { self.dc.SetTransform(&self.base) }
+    }
+    /// A painter for the same place that has not been told what can be seen of it.
+    fn again(&self, base: Matrix3x2, scale: f32) -> Painter<'a> {
+        let mut p = Painter::new(self.dc, self.gfx, base, scale, self.size);
+        p.seen = rect(-1e6, -1e6, 2e6, 2e6);
+        p
+    }
+    fn layered(&self, mask: Option<ID2D1Geometry>, opacity: f32, draw: impl FnOnce()) {
+        let far = 1e6;
+        let mut what = D2D1_LAYER_PARAMETERS1 {
+            contentBounds: D2D_RECT_F { left: -far, top: -far, right: far, bottom: far },
+            geometricMask: std::mem::ManuallyDrop::new(mask),
+            maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+            maskTransform: Matrix3x2::identity(),
+            opacity,
+            ..Default::default()
+        };
+        unsafe {
+            self.dc.PushLayer(&what, None);
+            draw();
+            self.dc.PopLayer();
+            std::mem::ManuallyDrop::drop(&mut what.geometricMask);
         }
     }
     /// An arc from twelve o'clock, clockwise; `from` and `to` in 0..=1.

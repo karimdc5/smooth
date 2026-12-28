@@ -3,6 +3,7 @@
 use crate::state::*;
 use crate::ui::*;
 use crate::{layout, views};
+use smooth_compose::painter::{Align, TextStyle};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{rgb, Color, Palette};
@@ -59,6 +60,12 @@ pub fn run(args: &[String]) -> Result<()> {
             };
             return layers(&gfx, staged, icons, &dir, &names, scale);
         }
+        if name == "faces" {
+            return faces(&gfx, &st, args.get(1).map_or("out.png", |s| s.as_str()), scale);
+        }
+        if name == "rogue" {
+            return rogue(&gfx, &st, args.get(1).map_or("out.png", |s| s.as_str()), scale);
+        }
         let Some(list) = pick(&mut st, name) else {
             eprintln!("unknown view: {name}");
             std::process::exit(2);
@@ -83,6 +90,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "bar-busy" => {
+            st.chat.busy = true;
+            return Some(vec![]);
+        }
         "home" => What::Home,
         "month" => {
             st.month = true;
@@ -101,6 +112,22 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Start
         }
         "code" => What::Code,
+        "ask" | "ask-busy" | "ask-answer" | "ask-long" | "ask-turns" | "ask-failed" | "ask-lowered" => {
+            let blue = "Air scatters blue light more strongly than red, so blue reaches your eyes from every direction.";
+            let turn = |question: &str, answer: &str| crate::ask::Turn { question: question.into(), answer: answer.into(), failed: None };
+            st.chat = crate::ask::Chat { turn: 1, busy: name == "ask-busy", lowered: name == "ask-lowered", ..Default::default() };
+            st.field = Some(Field::Ask).filter(|_| !st.chat.lowered);
+            st.chat.turns = match name {
+                "ask" => vec![],
+                "ask-long" => vec![turn("Why is the sky blue?", &[blue; 9].join("\n\n")), turn("And at sunset?", "The light comes a longer way. The blue is gone by then, so you get the red.")],
+                "ask-turns" => vec![turn("Is it going to rain?", "No idea. I have no internet, look out of the window."), turn("Is 0.1 + 0.2 equal to 0.3?", "Not in floating point. Compare with a tolerance."), turn("Is my code good?", "It compiles. That is all I can say for it."), turn("Rude.", "Accurate.")],
+                "ask-failed" => vec![crate::ask::Turn { failed: Some(tr("Ollama is not running").into()), ..turn("Why is the sky blue?", "") }],
+                "ask-busy" => vec![turn("Why is the sky blue?", blue), turn("And at sunset?", "")],
+                _ => vec![turn("Why is the sky blue?", blue)],
+            };
+            st.chat.asked = st.chat.turns.len();
+            What::Widget(Island::LocalAi)
+        }
         "update" | "updating" | "updated" | "stuck" => {
             st.update = new_version(name != "updated");
             match name {
@@ -378,7 +405,10 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             let mut sprites = vec![];
             for (i, s) in out.sprites.iter().enumerate() {
                 let (w, h) = ((s.r.w * scale * 1.5).ceil() as u32, (s.r.h * scale * 1.5).ceil() as u32);
-                let bgra = gfx.offscreen(w, h, scale * 1.5, |p| draw_sprite(p, &st.pal, &s.draw, p.area()))?;
+                let bgra = gfx.offscreen(w, h, scale * 1.5, |p| {
+                    let a = p.area();
+                    draw_sprite(p, &st.pal, &s.draw, a)
+                })?;
                 let name = file(&format!("-{i}"));
                 os::image::save_png(&dir.join(&name), &Pixels { w, h, bgra })?;
                 sprites.push(serde_json::json!({ "key": s.key, "at": four(s.r), "file": name }));
@@ -398,6 +428,51 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
     }
     let _ = std::fs::write(dir.join("layers.json"), serde_json::Value::Object(all).to_string());
     Ok(())
+}
+
+/// Rogue from up close: his face at every size, the hologram, and a few moments of him at his desk.
+fn rogue(gfx: &Rc<Gfx>, st: &State, out: &str, scale: f32) -> Result<()> {
+    use views::rogue::{face, figure, still, Look, Scene};
+    let (cell, n) = ((Scene::Desk.size().0 * 2.4, Scene::Desk.size().1 * 2.4), 6);
+    let (w, h) = (cell.0 * 3.0 + 80.0, cell.1 * 2.0 + 320.0);
+    let (pw, ph) = ((w * scale) as u32, (h * scale) as u32);
+    let bgra = gfx.offscreen(pw, ph, scale, |p| {
+        p.fill(p.area(), 0.0, st.pal.solid);
+        let mut x = 20.0;
+        for size in [250.0, 96.0, 46.0, 42.0, 32.0, 30.0] {
+            face(p, rect(x, 150.0 - size / 2.0, size, size), Look::Sly);
+            x += size + 24.0;
+        }
+        figure(p, rect(x, 115.0, 48.0, 70.0), Look::Cool);
+        let (w, h) = Scene::Hologram.size();
+        still(p, Scene::Hologram, rect(x + 80.0, 10.0, 270.0 * w / h, 270.0), 0.0);
+        for i in 0..n {
+            let at = (20.0 + (i % 3) as f32 * (cell.0 + 20.0), 290.0 + (i / 3) as f32 * (cell.1 + 10.0));
+            still(p, Scene::Desk, rect(at.0, at.1, cell.0, cell.1), i as f32 * 0.17);
+        }
+    })?;
+    os::image::save_png(std::path::Path::new(out), &Pixels { w: pw, h: ph, bgra })
+}
+
+/// Every face Rogue makes, large and as small as in the chat. The first is the one on the bar.
+fn faces(gfx: &Rc<Gfx>, st: &State, out: &str, scale: f32) -> Result<()> {
+    use views::rogue::{face, Look};
+    let (cell, across) = ((230.0, 310.0), 4);
+    let (pw, ph) = (((cell.0 * across as f32 + 20.0) * scale) as u32, ((cell.1 * 3.0 + 20.0) * scale) as u32);
+    let bgra = gfx.offscreen(pw, ph, scale, |p| {
+        p.fill(p.area(), 0.0, st.pal.solid);
+        for (i, look) in std::iter::once(Look::Sly).chain(Look::CHAT).enumerate() {
+            let (x, y) = (20.0 + (i % across) as f32 * cell.0, 20.0 + (i / across) as f32 * cell.1);
+            face(p, rect(x, y, 210.0, 210.0), look);
+            let mut at = x + 40.0;
+            for size in [46.0, 42.0, 30.0] {
+                face(p, rect(at, y + 235.0 - size / 2.0, size, size), look);
+                at += size + 10.0;
+            }
+            p.text(&format!("{look:?}"), rect(x, y + 264.0, 210.0, 20.0), TextStyle { size: 13.0, weight: 400, align: Align::Center, color: st.pal.dim, wrap: false });
+        }
+    })?;
+    os::image::save_png(std::path::Path::new(out), &Pixels { w: pw, h: ph, bgra })
 }
 
 fn new_version(newer: bool) -> Update {
@@ -448,6 +523,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
                 p.fill(rect(r.x + i as f32 * 5.6, r.cy() - h / 2.0, 3.4, h), 1.7, c);
             }
         }
+        if let Some((s, r)) = out.scene {
+            views::rogue::still(p, s, r, 0.0);
+        }
         if let Some((r, t, s)) = &out.marquee {
             p.text(t, *r, *s);
         }
@@ -466,6 +544,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
                 views::body(&mut ui, w);
                 up = ui.out.follow.map_or(0.0, |f| (f.cy() - r.h / 2.0).clamp(0.0, (h - r.h).max(0.0)));
             });
+            if out.tail.is_some() {
+                up = (h - r.h).max(0.0);
+            }
             p.inner(rect(r.x, r.y - up, r.w, h), |p| {
                 let mut ui = Ui::new(p, st, ctx);
                 views::body(&mut ui, w);
@@ -482,6 +563,10 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     });
     out
 }
+/// The island that shows more while the panel above it is open.
+fn below(w: &What) -> Option<What> {
+    matches!(w, What::Widget(Island::LocalAi)).then_some(What::Island(Island::LocalAi))
+}
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
     let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
@@ -489,7 +574,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         None => (1920.0, 130.0),
         Some(x) => {
             let s = views::size(st, sh, ctx, x);
-            (s.0 + 80.0, s.1 + 80.0)
+            (s.0 + 80.0, s.1 + 80.0 + if below(x).is_some() { layout::STRIP } else { 0.0 })
         }
     };
     let (pw, ph) = ((w * scale) as u32, (h * scale) as u32);
@@ -509,9 +594,16 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                 }
             }
             Some(x) => {
-                let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
+                let s = views::size(st, sh, ctx, x);
+                let r = rect(40.0, 40.0, s.0, s.1);
                 glass(p, st, r, views::radius(x, r.h));
                 view(p, st, ctx, x, r);
+                if let Some(i) = below(x) {
+                    let s = views::size(st, sh, ctx, &i);
+                    let r = rect(r.cx() - s.0 / 2.0, h - 24.0 - s.1, s.0, s.1);
+                    glass(p, st, r, views::radius(&i, r.h));
+                    view(p, st, ctx, &i, r);
+                }
             }
         }
     })?;
@@ -522,7 +614,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk];
+    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::LocalAi, Island::Ai, Island::Disk];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];

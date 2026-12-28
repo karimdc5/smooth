@@ -4,7 +4,7 @@ use crate::state::{Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
-use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
+use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Puppet, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
@@ -261,6 +261,7 @@ pub struct Page {
     focus: Option<Frame>,
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
+    scene: Option<((views::rogue::Scene, Rect), Puppet)>,
     marquee: Option<(Rect, String, Marquee)>,
     sprites: HashMap<String, Live>,
     /// On their way out: from where to take them, and when.
@@ -290,6 +291,7 @@ impl Page {
             focus: None,
             caret: None,
             wave: None,
+            scene: None,
             marquee: None,
             sprites: HashMap::new(),
             gone: vec![],
@@ -318,6 +320,7 @@ impl Page {
     fn paint(&mut self, cx: &Cx, glass: &Glass, w: &What, at: Rect, swap: bool) -> Result<()> {
         let k = cx.scale;
         let p = px(at, k);
+        let was = self.size;
         if (p.w, p.h) != (self.size.w, self.size.h) {
             self.size = p;
             glass.pin(&self.root, p.w, p.h)?;
@@ -333,8 +336,9 @@ impl Page {
             views::draw(&mut ui, w);
             out = ui.out;
         })?;
-        self.out = out;
+        let tail = std::mem::replace(&mut self.out, out).tail;
         self.parts(cx)?;
+        self.scene(cx, glass, was)?;
         self.sprites(cx)?;
         match self.out.body {
             Some((area, total)) => {
@@ -349,7 +353,16 @@ impl Page {
                         }
                     } else if let Some(old) = was {
                         self.drop_part(&old.clip);
-                        b.scroll = old.scroll.clamp(0.0, b.limit());
+                        let end = self.out.tail.is_some() && (self.out.tail != tail || old.scroll >= old.limit() - 2.0);
+                        b.scroll = if end { b.limit() } else { old.scroll.clamp(0.0, b.limit()) };
+                        // Where the view itself grew or shrank, the words glide along instead of jumping.
+                        let (from, spring) = if old.area.h != area.h { (old.scroll, cx.motion.panel()) } else { (b.scroll, None) };
+                        glide(&b.scroller, 0.0, -(from * k).round(), None)?;
+                        if spring.is_some() {
+                            glide(&b.scroller, 0.0, -(b.scroll * k).round(), spring)?;
+                        }
+                    } else if self.out.tail.is_some() {
+                        b.scroll = b.limit();
                         glide(&b.scroller, 0.0, -(b.scroll * k).round(), None)?;
                     }
                     // It must be in its place before it is seen for the first time.
@@ -458,6 +471,31 @@ impl Page {
         Ok(())
     }
 
+    /// Rogue comes, goes, or sits down at his desk. `was`: the page before this one was painted.
+    fn scene(&mut self, cx: &Cx, glass: &Glass, was: Rect) -> Result<()> {
+        let want = self.out.scene.map(|(s, r)| (s, px(r, cx.scale)));
+        if self.scene.as_ref().map(|d| d.0) == want {
+            return Ok(());
+        }
+        if let Some(((_, r), old)) = self.scene.take() {
+            // The page may have another size by now; he stays where he was on the screen.
+            let (ax, ay) = glass.anchor();
+            old.visual.SetOffset(Vector3 { X: r.x + (self.size.w - was.w) * ax, Y: r.y + (self.size.h - was.h) * ay, Z: 0.0 })?;
+            old.stop()?;
+            let out = cx.motion.content_in();
+            fade(&old.visual, None, 0.0, out, Duration::ZERO)?;
+            self.gone.push((self.root.clone(), old.visual.cast()?, Instant::now() + out));
+        }
+        if let Some((s, r)) = want {
+            let k = r.w / s.size().0;
+            let limbs = views::rogue::limbs(s);
+            let man = Puppet::new(cx.gfx, r, k, &limbs, cx.motion.panel(), cx.motion.content_in(), |p, i| views::rogue::limb(p, s, i))?;
+            self.root.Children()?.InsertAtTop(&man.visual)?;
+            self.scene = Some(((s, r), man));
+        }
+        Ok(())
+    }
+
     /// Match the sprites on screen with the ones the view declared: move, change, add, remove.
     fn sprites(&mut self, cx: &Cx) -> Result<()> {
         let k = cx.scale;
@@ -494,8 +532,8 @@ impl Page {
                     }
                     let (holder, l) = live.pic.as_ref().unwrap();
                     if fresh || changed || l.stale() {
-                        // Twice the pixels where the picture may grow.
-                        let more = if s.magnify { 2.0 } else { 1.0 };
+                        // Twice the pixels where the picture may grow or turn.
+                        let more = if s.magnify || s.draw == Drawn::Face { 2.0 } else { 1.0 };
                         l.paint(s.r.w, s.r.h, k * more, |p| {
                             let a = p.area();
                             draw_sprite(p, &cx.st.pal, &s.draw, a)
@@ -505,8 +543,12 @@ impl Page {
                         holder.SetSize(Vector2 { X: r.w, Y: r.h })?;
                     }
                     if fresh {
-                        // It stands on the edge of the screen; the mark turns around its middle.
-                        let ground = if s.draw == Drawn::Mark { r.h / 2.0 } else { self.ground(cx, r.h) };
+                        // It stands on the edge of the screen; the mark turns around its middle, a head around its neck.
+                        let ground = match s.draw {
+                            Drawn::Mark | Drawn::Light(..) => r.h / 2.0,
+                            Drawn::Face => r.h * 0.8,
+                            _ => self.ground(cx, r.h),
+                        };
                         l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
                     }
                     if fresh && s.magnify {
@@ -572,6 +614,23 @@ impl Page {
             // A smaller hop takes less time.
             Poke::Hop(high) => play::hop(&v, high * up, cx.motion.hop().mul_f32((high / LEAP).sqrt().min(1.0))),
             Poke::Dip => play::dip(&v, 7.0 * up, cx.motion.bounce()),
+        }
+    }
+    /// Rogue notices the pointer on him, and loses interest when it leaves.
+    pub fn notice(&self, cx: &Cx, on: bool) -> Result<()> {
+        /// How his head stays while he is looked at.
+        const TILT: f32 = -7.0;
+        let Some((_, l)) = self.sprites.values().find(|l| l.sprite.draw == Drawn::Face).and_then(|l| l.pic.as_ref()) else { return Ok(()) };
+        let v: Visual = l.visual.cast()?;
+        let time = cx.motion.hop().mul_f32(1.4);
+        if on && cx.motion.reduced {
+            Ok(())
+        } else if on && !time.is_zero() {
+            play::nod(&v, 3.5 * cx.scale, TILT, time)
+        } else {
+            let spring = if on { cx.motion.follow() } else { cx.motion.swing() };
+            go(&v, h!("Offset.Y"), None, 0.0, spring, Duration::ZERO)?;
+            go(&v, h!("RotationAngleInDegrees"), None, if on { TILT } else { 0.0 }, spring, Duration::ZERO)
         }
     }
     /// The pictures come out one after another, starting at the pointer. `x` is where that is on the page.

@@ -2,8 +2,10 @@
 pub mod bar;
 pub mod clips;
 pub mod home;
+pub mod local;
 pub mod menu;
 pub mod quick;
+pub mod rogue;
 pub mod settings;
 pub mod spotify;
 pub mod start;
@@ -15,6 +17,7 @@ pub mod widgets;
 use crate::state::*;
 use crate::ui::{Ctx, Ui};
 use smooth_compose::painter::Shared;
+use smooth_core::config::Island;
 
 /// Parts of the state. A view is painted again only when one of its parts changed.
 pub mod topic {
@@ -43,6 +46,7 @@ pub mod topic {
     pub const VIEW: u32 = 1 << 22;
     pub const UPDATE: u32 = 1 << 23;
     pub const PLAYERS: u32 = 1 << 24;
+    pub const ASK: u32 = 1 << 25;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -82,6 +86,8 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network | I::Headset) => STATS,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
+        What::Island(I::LocalAi) => ASK,
+        What::Widget(I::LocalAi) => ASK | EDIT | VIEW,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
@@ -153,6 +159,8 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
         What::Spotify => ("spotify".into(), spotify::words_of(st)),
+        // A conversation grows in place; only the strip is another panel.
+        What::Widget(I::LocalAi) => (format!("local{}", st.chat.lowered), String::new()),
         w => (format!("{w:?}"), String::new()),
     };
     Key { shell, content }
@@ -171,6 +179,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Spotify => spotify::size(st, ctx),
         What::Switcher => switcher::size(st, ctx),
         What::Quick(q) => quick::size(st, ctx, *q),
+        What::Widget(Island::LocalAi) => local::size(st, ctx),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
         What::Carried(_) => widgets::PREVIEW,
         What::Menu(m) => menu::size(st, sh, ctx, m),
@@ -213,6 +222,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Spotify => spotify::draw(ui),
         What::Switcher => switcher::draw(ui),
         What::Quick(q) => quick::draw(ui, *q),
+        What::Widget(Island::LocalAi) => local::draw(ui),
         What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) => widgets::draw(ui, w),
         What::Menu(m) => menu::draw(ui, m),
         What::Tip(t) => {
@@ -238,6 +248,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::Settings(p) => settings::body(ui, *p),
         What::Update => update::body(ui),
         What::Spotify => spotify::body(ui),
+        What::Widget(Island::LocalAi) => local::body(ui),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::body(ui, w),
         _ => {}
     }

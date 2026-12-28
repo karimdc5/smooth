@@ -76,6 +76,7 @@ pub mod g {
     pub const FOCUS: char = '\u{F272}';
     pub const TODO: char = '\u{E9D5}';
     pub const STASH: char = '\u{F0E3}';
+    pub const SEND: char = '\u{E74A}';
     pub const BOLT: char = '\u{E945}';
     pub const SCREEN: char = '\u{E7F4}';
     pub const PLACE: char = '\u{E707}';
@@ -140,6 +141,10 @@ pub enum Drawn {
     Dot(Color),
     /// The mark of Start.
     Mark,
+    /// Rogue's face on the bar.
+    Face,
+    /// A small light with an edge around it: the edge, the light.
+    Light(Color, Color),
 }
 impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
@@ -147,7 +152,8 @@ impl PartialEq for Drawn {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
-            (Drawn::Mark, Drawn::Mark) => true,
+            (Drawn::Mark, Drawn::Mark) | (Drawn::Face, Drawn::Face) => true,
+            (Drawn::Light(a, x), Drawn::Light(b, y)) => a == b && x == y,
             _ => false,
         }
     }
@@ -162,10 +168,15 @@ pub struct Out {
     pub caret: Option<Rect>,
     /// What the scrolled part keeps in its middle, such as the line being sung.
     pub follow: Option<Rect>,
+    /// The scrolled part grows at its end, as a chat does, and stays there unless the user has scrolled
+    /// up. Another number goes to the end in any case.
+    pub tail: Option<u64>,
     /// The selection frame; it glides between places.
     pub ring: Option<(Rect, f32)>,
     pub sprites: Vec<Sprite>,
     pub wave: Option<(Rect, Color)>,
+    /// Rogue in the chat, moving for as long as this is here.
+    pub scene: Option<(crate::views::rogue::Scene, Rect)>,
     pub thumbs: Vec<(isize, Rect)>,
     /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,
@@ -389,11 +400,17 @@ pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
     p.text(&l, r, Ui::style(r.h * 0.5, 600, c.dim, Align::Center));
 }
 
-pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
+pub fn draw_sprite(p: &mut Painter, c: &Palette, d: &Drawn, r: Rect) {
     match d {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
+        // With some room around it for its glow.
+        Drawn::Face => crate::views::rogue::face(p, r.inset(r.w * 0.075, r.h * 0.075), crate::views::rogue::Look::Sly),
+        Drawn::Light(edge, col) => {
+            p.circle(r.cx(), r.cy(), r.h / 2.0, *edge);
+            p.circle(r.cx(), r.cy(), r.h * 0.32, *col);
+        }
         // Four drops around a point.
         Drawn::Mark => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {

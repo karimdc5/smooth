@@ -86,6 +86,22 @@ impl Thumbs {
             }
         }
     }
+    /// Take away the picture of a window that has another size by now; the next `show` makes a new one.
+    /// Returns whether there was one.
+    pub fn forget(&mut self, source: isize) -> bool {
+        let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.shown).into_iter().partition(|p| p.source == source);
+        self.shown = kept;
+        let any = !gone.is_empty();
+        for p in gone {
+            self.drop_pic(p);
+        }
+        if let Some(t) = self.tree.as_ref().filter(|_| any) {
+            unsafe {
+                let _ = t.dev.Commit();
+            }
+        }
+        any
+    }
     pub fn clear(&mut self) {
         if self.shown.is_empty() {
             return;

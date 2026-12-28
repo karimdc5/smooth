@@ -46,6 +46,7 @@ pub fn draw(ui: &mut Ui) {
         return ui.empty(a, g::WINDOW, tr("No windows"), if st.draft(Field::Filter).is_empty() { "" } else { tr("Nothing matches") });
     }
     let (cols, w, h) = grid(st.switch.len(), ui.ctx);
+    let mut hint = None;
     let left = a.cx() - cols as f32 * w / 2.0;
     for (i, hwnd) in st.switch.iter().enumerate() {
         let Some(win) = st.wins.iter().find(|x| x.hwnd == *hwnd) else { continue };
@@ -64,6 +65,11 @@ pub fn draw(ui: &mut Ui) {
         if i < 9 {
             ui.center(&(i + 1).to_string(), t.cut_right(18.0), 11.0, 600, c.faint);
         }
+        // Not over the picture: Windows draws that on top of everything of ours.
+        if on && win.monitor != ui.ctx.monitor {
+            hint = Some(t.cut_right(40.0));
+            t.cut_right(4.0);
+        }
         ui.text(&win.title, t, 12.0, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
         let shot = rect(r.x + 7.0, r.y + 30.0, r.w - 14.0, r.h - 37.0);
         ui.p.fill(shot, 11.0, c.card);
@@ -72,6 +78,12 @@ pub fn draw(ui: &mut Ui) {
         } else {
             ui.out.thumbs.push((*hwnd, shot));
         }
+    }
+    // After all the tiles, so that it lies on top of its own and they keep their numbers.
+    // A hint, not a button: Alt+; does the move, and a click here just picks the window like the rest of the tile.
+    if let Some(r) = hint {
+        ui.p.fill(r, 6.0, c.card);
+        ui.center("Alt+;", r, 10.0, 600, c.text);
     }
 }
 

@@ -82,6 +82,12 @@ pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect 
     let y = if st.cfg.bar.edge == Edge::Bottom { from.y.min(bottom + 3.0) - gap - s.1 } else { from.bottom().max(MARGIN + bar::PILL_H - 3.0) + gap };
     rect(x, y.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
 }
+/// The chat, above the island of the local model. It stays open for long, so there is room below it for
+/// the pill to grow with a notification.
+pub fn chat(st: &State, ctx: Ctx, from: Rect, s: (f32, f32)) -> Rect {
+    let mid = if st.cfg.bar.edge == Edge::Bottom { ctx.h - MARGIN - bar::PILL_H / 2.0 } else { MARGIN + bar::PILL_H / 2.0 };
+    above(st, ctx, rect(from.x, mid - bar::H / 2.0, from.w, bar::H), s, 22.0)
+}
 /// A menu at a point: beside the pointer, or next to the bar, never off the screen.
 pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
     let bottom = st.cfg.bar.edge == Edge::Bottom;
@@ -106,6 +112,20 @@ mod tests {
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
     }
+    #[test]
+    fn the_bar_stays_as_it_is_while_rogue_works() {
+        let sh = shared();
+        for edge in [Edge::Bottom, Edge::Top] {
+            let (mut ctx, mut st) = screen(1920.0, 1080.0);
+            st.cfg.bar.edge = edge;
+            let idle = islands(&st, &sh, &mut ctx, None);
+            let r = idle.iter().find(|x| x.0 == Island::LocalAi).unwrap().1;
+            assert_eq!((r.w, r.h), (bar::H, bar::H));
+            st.chat.busy = true;
+            assert_eq!(islands(&st, &sh, &mut ctx, None), idle);
+        }
+    }
+
     #[test]
     fn tray_only_takes_space_for_visible_pins() {
         let sh = shared();

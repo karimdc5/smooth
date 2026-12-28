@@ -2,8 +2,8 @@
 //! started they cost the program nothing. Sizes are physical pixels.
 use crate::gfx::{Gfx, Layer};
 use crate::glass::{fade, go, put, span, ui_color};
-use crate::painter::TextStyle;
-use smooth_motion::Spring;
+use crate::painter::{Painter, Pose, TextStyle};
+use smooth_motion::{Cycle, Spring};
 use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
 use std::cell::Cell;
@@ -271,6 +271,132 @@ impl Caret {
         a.SetDuration(span(Duration::from_millis(1060)))?;
         a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
         self.visual.StartAnimation(h!("Opacity"), &a)
+    }
+}
+
+/// What can move about a limb.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Joint {
+    X,
+    Y,
+    /// Degrees around the pivot.
+    Turn,
+    /// Height, as a share of its own.
+    Tall,
+    Shine,
+}
+
+/// A piece of a puppet, in the units the puppet is drawn in.
+#[derive(Clone, Debug)]
+pub struct Limb {
+    /// The limb it hangs on, which comes before it. It goes wherever that one goes.
+    pub on: Option<usize>,
+    /// What it takes up, with room around it for soft edges.
+    pub r: Rect,
+    pub pivot: (f32, f32),
+    pub moves: Vec<(Joint, Cycle)>,
+    /// How far away it is when it first shows, and how long it waits there.
+    pub from: (f32, f32),
+    pub after: Duration,
+}
+impl Limb {
+    /// How it is held after so many seconds, for a picture that stands still.
+    pub fn pose(&self, secs: f32) -> Pose {
+        let mut p = Pose { pivot: self.pivot, ..Default::default() };
+        for (j, c) in &self.moves {
+            let v = c.at(secs);
+            match j {
+                Joint::X => p.to.0 = v,
+                Joint::Y => p.to.1 = v,
+                Joint::Turn => p.degrees = v,
+                Joint::Tall => p.scale.1 = v,
+                Joint::Shine => p.opacity = v,
+            }
+        }
+        p
+    }
+}
+
+/// A figure made of painted limbs that go on moving by themselves until it is taken away.
+pub struct Puppet {
+    pub visual: ContainerVisual,
+    limbs: Vec<Layer>,
+}
+impl Puppet {
+    /// `k`: pixels per unit. Without a `spring` it stands still and is simply there.
+    pub fn new(gfx: &Rc<Gfx>, at: Rect, k: f32, limbs: &[Limb], spring: Option<Spring>, time: Duration, draw: impl Fn(&mut Painter, usize)) -> Result<Puppet> {
+        /// Turned and moved by parts of a pixel, twice the pixels keep the edges crisp.
+        const FINE: f32 = 2.0;
+        let c = &gfx.compositor;
+        let visual = c.CreateContainerVisual()?;
+        visual.SetSize(v2(at.w, at.h))?;
+        visual.SetOffset(v3(at.x, at.y))?;
+        let ease = c.CreateCubicBezierEasingFunction(v2(Cycle::EASE[0].0, Cycle::EASE[0].1), v2(Cycle::EASE[1].0, Cycle::EASE[1].1))?;
+        // Whole pixels, so that what stands still is as sharp as anything else.
+        let snap = |r: Rect| {
+            let (x, y) = ((r.x * k).floor(), (r.y * k).floor());
+            rect(x, y, (r.right() * k).ceil() - x, (r.bottom() * k).ceil() - y)
+        };
+        let mut made: Vec<Layer> = vec![];
+        for (i, l) in limbs.iter().enumerate() {
+            let r = snap(l.r);
+            let layer = gfx.layer()?;
+            layer.paint(r.w, r.h, FINE, |p| p.posed(Pose { to: (-r.x, -r.y), scale: (k, k), ..Default::default() }, |p| draw(p, i)))?;
+            layer.stretch()?;
+            layer.visual.SetSize(v2(r.w, r.h))?;
+            layer.visual.SetCenterPoint(v3(l.pivot.0 * k - r.x, l.pivot.1 * k - r.y))?;
+            // The holder arrives, the picture in it moves: neither has to know about the other.
+            let holder = c.CreateContainerVisual()?;
+            holder.Children()?.InsertAtTop(&layer.visual)?;
+            let origin = l.on.map_or((0.0, 0.0), |o| {
+                let o = snap(limbs[o].r);
+                (o.x, o.y)
+            });
+            let (x, y) = (r.x - origin.0, r.y - origin.1);
+            holder.SetOffset(v3(x, y))?;
+            match l.on {
+                Some(o) => made[o].visual.Children()?.InsertAtTop(&holder)?,
+                None => visual.Children()?.InsertAtTop(&holder)?,
+            }
+            if spring.is_some() {
+                if l.from != (0.0, 0.0) {
+                    go(&holder, h!("Offset.X"), Some(x + l.from.0 * k), x, spring, l.after)?;
+                    go(&holder, h!("Offset.Y"), Some(y + l.from.1 * k), y, spring, l.after)?;
+                }
+                if l.on.is_none() {
+                    fade(&holder, Some(0.0), 1.0, time, l.after)?;
+                }
+                for (j, cycle) in &l.moves {
+                    let (name, by) = match j {
+                        Joint::X => (h!("Offset.X"), k),
+                        Joint::Y => (h!("Offset.Y"), k),
+                        Joint::Turn => (h!("RotationAngleInDegrees"), 1.0),
+                        Joint::Tall => (h!("Scale.Y"), 1.0),
+                        Joint::Shine => (h!("Opacity"), 1.0),
+                    };
+                    let a = c.CreateScalarKeyFrameAnimation()?;
+                    for (t, v) in cycle.keys {
+                        a.InsertKeyFrameWithEasingFunction(*t, v * by, &ease)?;
+                    }
+                    a.SetDuration(span(Duration::from_secs_f32(cycle.secs)))?;
+                    a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+                    layer.visual.StartAnimation(name, &a)?;
+                }
+            } else {
+                layer.visual.SetOpacity(l.pose(0.0).opacity)?;
+            }
+            made.push(layer);
+        }
+        Ok(Puppet { visual, limbs: made })
+    }
+    /// Hold still, wherever it is just now.
+    pub fn stop(&self) -> Result<()> {
+        for l in &self.limbs {
+            for n in [h!("Offset.X"), h!("Offset.Y"), h!("RotationAngleInDegrees"), h!("Scale.Y"), h!("Opacity")] {
+                l.visual.StopAnimation(n)?;
+            }
+        }
+        Ok(())
     }
 }
 
