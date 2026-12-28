@@ -668,4 +668,36 @@ mod tests {
         assert_eq!(l.look(1, &[], &mut t, false), Held::Fine);
         assert_eq!(l.look(1, &row(&[1, 2, 3], 3), &mut t, false), Held::Gone);
     }
+    /// Holds the real button of the mouse in the made-up window `HANDS` and drags from its page to the tab with `GO` in its name.
+    #[test]
+    #[ignore]
+    fn drags_to_a_tab() {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, mouse_event};
+        use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
+        let _ = unsafe { windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        let w = smooth_platform::wins::titled(&std::env::var("HANDS").unwrap()).expect("no such window");
+        let go = std::env::var("GO").unwrap();
+        let tab = smooth_platform::tabs::list(w).into_iter().find(|t| t.title.contains(&go)).expect("no such tab");
+        let b = smooth_platform::tabs::bounds(w).unwrap();
+        let (from, to) = ((b.0 + b.2 / 2, b.1 + b.3 * 3 / 4), (tab.at.0 + tab.at.2 / 2, tab.at.1 + tab.at.3 / 2));
+        let was = util::cursor();
+        let (link, rx) = crate::jobs::Link::new(0);
+        let step = |x: i32, y: i32| unsafe { SetCursorPos(x, y) }.unwrap();
+        step(from.0, from.1);
+        unsafe { mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0) };
+        std::thread::sleep(Duration::from_millis(60));
+        drag(&link);
+        for i in 1..=40 {
+            step(from.0 + (to.0 - from.0) * i / 40, from.1 + (to.1 - from.1) * i / 40);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(3000));
+        unsafe { mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0) };
+        let got = rx.recv_timeout(Duration::from_secs(3)).ok();
+        step(was.0, was.1);
+        match got {
+            Some(crate::jobs::Msg::Aimed(a)) => println!("dropped on {:?}, {:?}, showing now: {}", a.title, a.place, smooth_platform::tabs::list(w).iter().any(|t| t.on && t.title == a.title)),
+            _ => panic!("nothing was dropped"),
+        }
+    }
 }
