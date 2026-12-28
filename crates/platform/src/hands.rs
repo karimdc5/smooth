@@ -1,6 +1,7 @@
 //! The mouse and the keyboard, moved for the user in one window: what can be filled in there, and filling it in.
 //! There is no way in here to press a button, a link or Enter, so nothing can be sent off by accident.
 use crate::util::hwnd;
+use crate::watch::{self, Why};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 use windows::core::Interface;
@@ -42,14 +43,16 @@ pub struct Left {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trouble {
-    /// Escape was pressed, or the user took the mouse.
-    Stopped,
+    /// The user wants it to stop.
+    Stopped(Why),
     /// The window or the field is not there any more, or another one came to the front.
     Gone,
     /// It was done, but something else stands there now.
     Other,
     /// There is no such thing in the list.
     NoSuch,
+    /// The pointer does not go there.
+    Held,
 }
 
 /// The fields of one window, held on to while they are filled in. Belongs to the thread that made it.
@@ -254,7 +257,7 @@ impl Form {
     /// Escape stops it, and so does moving the mouse. `mouse`: use it where nothing lies over the field. `stop`: from elsewhere.
     pub fn fill(&mut self, i: usize, with: &str, mouse: bool, stop: &AtomicBool) -> Result<(), Trouble> {
         let (spot, e) = self.spots.get(i).ok_or(Trouble::NoSuch)?.clone();
-        let mut hand = self.ready(&e, stop)?;
+        let hand = self.ready(&e, stop)?;
         unsafe {
             // Not a password after all, as a page can change what a field is.
             if e.CurrentIsPassword().map_or(true, |p| p.as_bool()) {
@@ -264,7 +267,7 @@ impl Form {
                 Kind::Check | Kind::Radio => {
                     let on = |e: &IUIAutomationElement| self::on(e, spot.kind);
                     if on(&e) != Some(with == "on") {
-                        if !(mouse && self.click(&e, &mut hand)?) {
+                        if !(mouse && self.click(&e, &hand)?) {
                             match spot.kind {
                                 Kind::Check => pattern::<IUIAutomationTogglePattern>(&e, UIA_TogglePatternId).and_then(|p| p.Toggle()),
                                 _ => pattern::<IUIAutomationSelectionItemPattern>(&e, UIA_SelectionItemPatternId).and_then(|p| p.Select()),
@@ -285,7 +288,7 @@ impl Form {
                     if same(&value(&e), with) { Ok(()) } else { Err(Trouble::Other) }
                 }
                 Kind::Text => {
-                    if !(mouse && self.click(&e, &mut hand)?) {
+                    if !(mouse && self.click(&e, &hand)?) {
                         e.SetFocus().map_err(|_| Trouble::Gone)?;
                     }
                     hand.wait(120)?;
@@ -303,11 +306,8 @@ impl Form {
     }
     /// Bring the window to the front.
     pub(crate) fn front<'a>(&self, stop: &'a AtomicBool) -> Result<Hand<'a>, Trouble> {
-        // What was pressed before does not count.
-        unsafe { GetAsyncKeyState(VK_ESCAPE.0 as i32) };
-        let mut now = POINT::default();
-        let _ = unsafe { GetCursorPos(&mut now) };
-        let hand = Hand { window: self.window, stop, at: Some(now) };
+        watch::take().map_err(Trouble::Stopped)?;
+        let hand = Hand { window: self.window, stop };
         unsafe {
             if !IsWindow(Some(hwnd(self.window))).as_bool() {
                 return Err(Trouble::Gone);
@@ -343,7 +343,7 @@ impl Form {
         }
     }
     /// Go there with the mouse and click. False if something lies over it, and then nothing was clicked.
-    pub(crate) fn click(&self, e: &IUIAutomationElement, hand: &mut Hand) -> Result<bool, Trouble> {
+    pub(crate) fn click(&self, e: &IUIAutomationElement, hand: &Hand) -> Result<bool, Trouble> {
         unsafe {
             let r = e.CurrentBoundingRectangle().map_err(|_| Trouble::Gone)?;
             if r.right - r.left < 4 || r.bottom - r.top < 4 {
@@ -374,9 +374,8 @@ impl Form {
                 println!("covered: {} at {p:?}, on top {:?}", root(WindowFromPoint(p)) == self.window, self.ui.ElementFromPoint(p).and_then(|x| Ok((x.CurrentControlType()?.0, x.CurrentName()?.to_string()))));
                 return Ok(false);
             }
-            hand.go(p)?;
-            // It may have moved meanwhile.
-            if !there(p) {
+            // It may have moved meanwhile. A small push of the user's hand is made good.
+            if !hand.go(p)? || !there(p) || !hand.put(p)? {
                 return Ok(false);
             }
             hand.keys(&[mouse(MOUSEEVENTF_LEFTDOWN), mouse(MOUSEEVENTF_LEFTUP)]);
@@ -410,27 +409,23 @@ pub(crate) fn root(h: HWND) -> isize {
     unsafe { GetAncestor(h, GA_ROOT) }.0 as isize
 }
 
-/// A hand that only rests on the mouse moves it a little.
-const FAR: i32 = 60;
 /// Moves and types like a hand, and lets go as soon as the user wants that.
 pub(crate) struct Hand<'a> {
     window: isize,
     stop: &'a AtomicBool,
-    /// Where the mouse was put last.
-    at: Option<POINT>,
+}
+impl Drop for Hand<'_> {
+    fn drop(&mut self) {
+        watch::rest();
+    }
 }
 impl Hand<'_> {
     fn check(&self) -> Result<(), Trouble> {
-        unsafe {
-            let mut p = POINT::default();
-            let _ = GetCursorPos(&mut p);
-            let taken = self.at.is_some_and(|a| (a.x - p.x).abs() + (a.y - p.y).abs() > FAR);
-            // The lowest bit: it was pressed since the last look.
-            if taken || GetAsyncKeyState(VK_ESCAPE.0 as i32) != 0 || self.stop.load(SeqCst) {
-                return Err(Trouble::Stopped);
-            }
+        match watch::look() {
+            Some(w) => Err(Trouble::Stopped(w)),
+            None if self.stop.load(SeqCst) => Err(Trouble::Stopped(Why::Told)),
+            None => Ok(()),
         }
-        Ok(())
     }
     pub(crate) fn wait(&self, ms: u64) -> Result<(), Trouble> {
         let since = Instant::now();
@@ -443,7 +438,11 @@ impl Hand<'_> {
             std::thread::sleep(left.min(Duration::from_millis(10)));
         }
     }
-    pub(crate) fn go(&mut self, to: POINT) -> Result<(), Trouble> {
+    pub(crate) fn put(&self, to: POINT) -> Result<bool, Trouble> {
+        watch::put(to).map_err(Trouble::Stopped)
+    }
+    /// True if the pointer is there now.
+    pub(crate) fn go(&self, to: POINT) -> Result<bool, Trouble> {
         let mut from = POINT::default();
         unsafe {
             let _ = GetCursorPos(&mut from);
@@ -453,14 +452,11 @@ impl Hand<'_> {
             let t = i as f32 / STEPS as f32;
             let t = t * t * (3.0 - 2.0 * t);
             let p = POINT { x: from.x + ((to.x - from.x) as f32 * t) as i32, y: from.y + ((to.y - from.y) as f32 * t) as i32 };
-            unsafe {
-                let _ = SetCursorPos(p.x, p.y);
-            }
-            self.at = Some(p);
+            self.put(p)?;
             std::thread::sleep(Duration::from_millis(9));
             self.check()?;
         }
-        Ok(())
+        self.put(to)
     }
     pub(crate) fn keys(&self, all: &[INPUT]) {
         unsafe {
@@ -499,7 +495,7 @@ fn letter(u: u16, up: bool) -> INPUT {
     i
 }
 pub(crate) fn mouse(what: MOUSE_EVENT_FLAGS) -> INPUT {
-    INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: what, ..Default::default() } } }
+    INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: what, dwExtraInfo: crate::keys::OURS, ..Default::default() } } }
 }
 
 #[cfg(test)]
@@ -531,6 +527,7 @@ mod tests {
         let since = Instant::now();
         let mut f = Form::read(h).unwrap();
         println!("{:?}, {:?}", since.elapsed(), f.left);
+        let _watch = watch::begin(Default::default());
         for (i, s) in f.spots().iter().enumerate() {
             println!("{i} {s:?}");
         }

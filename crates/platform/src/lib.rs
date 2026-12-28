@@ -27,6 +27,7 @@ pub mod taskbar;
 pub mod tray;
 pub mod util;
 pub mod wallpaper;
+pub mod watch;
 pub mod web;
 pub mod wins;
 
