@@ -1,0 +1,38 @@
+{
+  "mode": "Deep",
+  "all": [
+    {
+      "id": 7,
+      "when": 1798000000,
+      "turns": [
+        {
+          "question": "What is in this?",
+          "answer": "A **headset**, żółty 😀",
+          "failed": null,
+          "papers": [{ "name": "a.png", "kind": "Picture", "text": "words", "pages": 1, "read": 1, "picture": "p7.png" }],
+          "links": [["A page", "https://example.com"]],
+          "by": "some-model",
+          "thought": true,
+          "secs": 12,
+          "noted": [[true, "has a headset"]],
+          "mood": "Win",
+          "did": [["x", "opened the settings"]]
+        },
+        { "question": "And now?", "answer": "", "failed": "It did not answer", "mood": "Broken" }
+      ],
+      "combed": 1
+    }
+  ],
+  "facts": [{ "id": 1, "text": "Has a headset", "own": true }],
+  "soul": [{ "id": 2, "text": "Calm, and never late", "own": true }],
+  "style": [{ "id": 3, "text": "Short answers", "own": false }],
+  "refused": ["Long answers"],
+  "ways": [{ "id": 4, "text": "Music is in the second window", "own": false }],
+  "heard": 3,
+  "total": 412,
+  "no_files": true,
+  "no_hands": true,
+  "no_mouse": true,
+  "ask_first": true,
+  "spared": ["D:\\private"]
+}

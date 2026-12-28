@@ -2,7 +2,9 @@
 #   tools\release.ps1 build     GitHub builds the version in Cargo.toml. Nobody is offered it yet
 #   tools\release.ps1 check     fetches that file and looks at it
 #   tools\release.ps1 publish   offers the very same file to everybody
-param([Parameter(Mandatory)][ValidateSet('build', 'check', 'publish')][string]$Step)
+#   tools\release.ps1 hold      takes it back, so that nobody is offered it any more. Nothing is deleted, and `publish` brings it back
+# `-Version 2026.12.1` is for another one than that in Cargo.toml.
+param([Parameter(Mandatory)][ValidateSet('build', 'check', 'publish', 'hold')][string]$Step, [string]$Version)
 $ErrorActionPreference = 'Stop'
 Set-Location "$PSScriptRoot\.."
 $repo = 'karimdc5/smooth'
@@ -24,9 +26,18 @@ function Send-Tag($tag) {
     git tag $tag; if ($LASTEXITCODE) { throw "The tag $tag is there already" }
     git push origin "refs/tags/$tag"; if ($LASTEXITCODE) { git tag -d $tag; throw 'GitHub did not take the tag' }
 }
+# `publish-v2026.12.1`, and `publish-v2026.12.1-2` the next time.
+function Get-NextTag($tag) {
+    git fetch -q origin --tags; if ($LASTEXITCODE) { throw 'GitHub does not answer' }
+    $n = @(git tag --list $tag "$tag-*").Count
+    if ($n) { "$tag-$($n + 1)" } else { $tag }
+}
 
-$version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "(\d+\.\d+\.\d+)"').Groups[1].Value
-if (-not $version) { throw 'No version in Cargo.toml' }
+$own = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "(\d+\.\d+\.\d+)"').Groups[1].Value
+if (-not $own) { throw 'No version in Cargo.toml' }
+if (-not $Version) { $Version = $own }
+if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "$Version is not a version" }
+if ($Step -eq 'build' -and $Version -ne $own) { throw "Only $own can be built from this" }
 $tag = "v$version"
 
 switch ($Step) {
@@ -65,13 +76,22 @@ switch ($Step) {
         if ($bad) { throw "This must not go out. In it is $($bad -join ', ')" }
         $said = (& $exe --version | Out-String).Trim()
         if ($said -ne "Smooth $version") { throw "It does not start, or says something else: $said" }
+        if ((& $exe --built | Out-String).Trim() -ne 'release') { throw 'It takes itself for a copy with changes of its own, and would not take updates' }
         "Fine: $said, $([math]::Round($file.size / 1MB, 1)) MB, $sum"
         "The file is $exe. Try it with --try, and update an older copy to it, before you publish."
     }
     'publish' {
-        $r = Get-Api "releases/tags/$tag"; if (-not $r) { throw "$tag has not been built" }
-        Send-Tag "publish-$tag"
+        # One that was taken back cannot be seen without signing in, but its tag tells.
+        git fetch -q origin --tags
+        $r = Get-Api "releases/tags/$tag"; if (-not $r -and -not (git tag --list "hold-$tag" "hold-$tag-*")) { throw "$tag has not been built" }
+        Send-Tag (Get-NextTag "publish-$tag")
         $null = Wait-For "Smooth $version as the newest one" 10 { $l = Get-Api 'releases/latest'; $l -and $l.tag_name -eq $tag }
-        "Out: $($r.html_url)"
+        "Out: https://github.com/$repo/releases/tag/$tag"
+    }
+    'hold' {
+        if (-not (Get-Api "releases/tags/$tag")) { throw "$tag is not on offer" }
+        Send-Tag (Get-NextTag "hold-$tag")
+        $null = Wait-For "The end of the offer of $Version" 10 { -not (Get-Api "releases/tags/$tag") }
+        "Nobody is offered $Version any more. Whoever has it keeps it"
     }
 }

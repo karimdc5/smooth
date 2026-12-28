@@ -1,0 +1,103 @@
+[general]
+language = "pl"
+name = "Ola"
+size = "large"
+replace_taskbar = false
+win_key = false
+alt_tab = false
+media_keys = false
+clips_key = false
+rogue_key = false
+clock = "h12"
+week_starts_monday = false
+welcomed = true
+toured = true
+updates = false
+
+[look]
+theme = "light"
+glass = "wallpaper"
+tint = 0.41
+accent = "#ff5d8f"
+font = "Georgia"
+style = "calm"
+speed = "snappy"
+marquee = false
+album_colour = false
+
+[bar]
+edge = "top"
+order = ["tray", "status", "network", "github", "apps", "pill", "disk", "headset"]
+local_ai_added = true
+all_screens = false
+apps_on = "own"
+floating_panels = true
+hide = "covered"
+reserve_space = false
+icon_size = 31.0
+magnify = false
+middle_click_closes = true
+labels = false
+disk = "activity"
+pins = ["notepad", "Spotify.exe", 'C:\Tools\my own.exe']
+hidden_apps = ["steam"]
+start_pins = ["calc", "notepad"]
+tray_pins = ["app:chat:1", "guid:2222"]
+
+[bar.icons]
+notepad = 'C:\Pictures\żółty.png'
+
+[home]
+media = false
+timer = false
+stash = false
+todo = false
+notifications = false
+calendar = false
+focus_minutes = 47
+
+[weather]
+units = "fahrenheit"
+
+[weather.town]
+name = "Łódź"
+region = "PL"
+lat = 51.7
+lon = 19.4
+
+[search]
+engine = "brave"
+files = false
+recent = false
+all_apps = false
+
+[alerts]
+do_not_disturb = true
+in_pill = false
+codes = false
+seconds = 13
+agents = "all"
+shots = false
+muted = ["Teams"]
+
+[games]
+step_aside = false
+exes = ["my-game.exe"]
+
+[feeds]
+github = "octocat"
+calendars = ["https://example.com/a.ics"]
+clipboard = false
+
+[ai]
+t3 = false
+codex = false
+sources = ['C:\limits.json']
+number = "week"
+count = "used"
+detail = "names"
+warn = false
+
+[ai.accounts]
+"codex:me" = "hidden"
+"claude:me" = "panel"

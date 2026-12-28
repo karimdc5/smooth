@@ -1,5 +1,6 @@
 name: publish
 # A tag `publish-v…` offers that version to every copy of Smooth. It builds nothing: the file is the one that was tried.
+# A number after the version, as in `publish-v2026.12.1-2`, is for one that `hold.yml` took back.
 on:
   push:
     tags: ["publish-v*"]
@@ -14,4 +15,6 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release edit "${TAG#publish-}" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest
+        run: |
+          v=${TAG#publish-}
+          gh release edit "${v%%-*}" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest

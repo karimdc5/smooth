@@ -19,6 +19,8 @@ jobs:
       TAG: ${{ github.ref_name }}
       # Nothing from the C++ build tools has to be there on the other computer.
       RUSTFLAGS: -Ctarget-feature=+crt-static
+      # Copies with this in them may be replaced by an update. Any other is looked at first: see crates/shell/built.rs.
+      SMOOTH_BUILT: release
     steps:
       - uses: actions/checkout@v4
       - name: The tag, the program and the changelog agree
@@ -32,7 +34,9 @@ jobs:
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked -p smooth-shell
       - name: It says what it should
-        run: test "$(target/release/smooth.exe --version | tr -d '\r')" = "Smooth ${TAG#v}"
+        run: |
+          test "$(target/release/smooth.exe --version | tr -d '\r')" = "Smooth ${TAG#v}"
+          test "$(target/release/smooth.exe --built | tr -d '\r')" = release
       - name: What has to come with it
         run: |
           bash tools/licences.sh > THIRD-PARTY-LICENCES.txt

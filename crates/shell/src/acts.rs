@@ -691,10 +691,26 @@ impl App {
             }
             Act::LookForUpdate => self.look_for_update(),
             Act::Update => {
-                if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
+                let free = self.st.update.code == Origin::Published && !self.st.update.busy();
+                if let (Some(r), true) = (self.st.update.newer().cloned(), free) {
                     self.st.update.stage = Stage::Fetching(0.0);
                     self.dirty |= topic::UPDATE;
+                    self.skip_update(None);
                     crate::update::fetch(&self.link, r, self.run.trial);
+                }
+            }
+            Act::UpdateByClaude => {
+                let Some(v) = self.st.update.newer().map(|r| r.version) else { return };
+                if self.copy(&smooth_core::release::for_claude(v, env!("SMOOTH_SOURCE"))) {
+                    self.close(true);
+                    self.say(tr("Copied"), tr("Now paste it into Claude Code"));
+                }
+            }
+            Act::SkipUpdate => {
+                if let (Some(v), false) = (self.st.update.newer().map(|r| r.version), self.st.update.busy()) {
+                    self.st.update.stage = Stage::Rest;
+                    self.skip_update(Some(v));
+                    self.close(true);
                 }
             }
             Act::ColorPicker => {

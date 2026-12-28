@@ -216,10 +216,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.chat.asked = st.chat.turns.len();
             What::Widget(Island::LocalAi)
         }
-        "update" | "updating" | "updated" | "stuck" => {
+        "update" | "updating" | "updated" | "stuck" | "update-changed" | "update-skipped" => {
             st.update = new_version(name != "updated");
             match name {
                 "updating" => st.update.stage = Stage::Fetching(0.46),
+                "update-changed" => st.update.code = Origin::Changed,
+                "update-skipped" => st.update.skipped = true,
                 "stuck" => st.update.stage = Stage::Failed(tr("What arrived is not what was published").into()),
                 _ => {}
             }
@@ -583,7 +585,7 @@ fn new_version(newer: bool) -> Update {
     ];
     let version = if newer { Version(own.0, own.1, own.2 + 1) } else { own };
     let release = Release { version, notes, url: String::new(), api: String::new(), size: 1, sum: String::new(), page: String::new() };
-    Update { release: Some(release), stage: Stage::Rest, looked: Some(Date::new(2026, 5, 14).at(16 * 60)) }
+    Update { release: Some(release), stage: Stage::Rest, looked: Some(Date::new(2026, 5, 14).at(16 * 60)), skipped: false, code: Origin::Published }
 }
 
 fn agent(title: &str, phase: Phase) -> Agent {

@@ -297,6 +297,10 @@ pub enum Act {
     /// Ask for a new version now.
     LookForUpdate,
     Update,
+    /// Copy what Claude has to do to bring the new version into code that was changed.
+    UpdateByClaude,
+    /// Not this version, only the next one.
+    SkipUpdate,
     ColorPicker,
     Quit,
     RestartExplorer,
@@ -359,6 +363,29 @@ pub struct Update {
     pub stage: Stage,
     /// When GitHub answered last, in local time.
     pub looked: Option<i64>,
+    /// The user does not want the one above.
+    pub skipped: bool,
+    pub code: Origin,
+}
+/// What this copy was built from.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Origin {
+    /// Code as it was published, so a finished program can take its place.
+    Published,
+    /// Code that somebody has changed. An update would throw that out.
+    Changed,
+    /// Built here, but nobody can tell from what.
+    #[default]
+    Unknown,
+}
+impl Origin {
+    pub fn own() -> Origin {
+        match env!("SMOOTH_BUILT") {
+            "release" | "clean" => Origin::Published,
+            "own" => Origin::Changed,
+            _ => Origin::Unknown,
+        }
+    }
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Stage {
@@ -374,6 +401,10 @@ impl Update {
     /// A version newer than this one.
     pub fn newer(&self) -> Option<&Release> {
         self.release.as_ref().filter(|r| r.version > Version::own())
+    }
+    /// The same, unless it was skipped: then only the settings still have it.
+    pub fn offered(&self) -> Option<&Release> {
+        self.newer().filter(|_| !self.skipped)
     }
     pub fn busy(&self) -> bool {
         matches!(self.stage, Stage::Fetching(_) | Stage::Ready)
@@ -589,7 +620,7 @@ impl State {
             found: Default::default(),
             chat: Default::default(),
             github: vec![],
-            update: Update::default(),
+            update: Update { code: Origin::own(), ..Default::default() },
             wallpaper: None,
             wallpapers: vec![],
             recent: vec![],

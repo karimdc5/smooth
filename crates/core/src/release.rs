@@ -114,6 +114,21 @@ fn plain(s: &str) -> String {
     out.replace("**", "").replace('`', "").trim().chars().take(400).collect()
 }
 
+/// What somebody who has changed the code can give to Claude Code, which then brings the new version in and keeps the changes.
+pub fn for_claude(v: Version, folder: &str) -> String {
+    let place = if folder.is_empty() { "Find the folder with its code; it has a Cargo.toml and a crates folder.".into() } else { format!("Its code is in {folder}.") };
+    format!(
+        "I run Smooth on this PC, built from code that has changes of my own. {place} Smooth {v} is out at https://github.com/{REPO}, and I want it \
+         without losing anything of mine. Read https://raw.githubusercontent.com/{REPO}/main/SETUP.md, the part \"When the code was changed\", and do it like this:\n\n\
+         1. First save my changes: commit all of them in that folder, on a branch of their own. Tell me its name.\n\
+         2. Fetch the tag v{v} from https://github.com/{REPO} and merge it into my branch. Only merge: no reset, no checkout over my files, no stash you \
+         do not bring back, no force, and delete nothing.\n\
+         3. Where the new version and I changed the same thing, explain both in plain words and ask me which to keep, or whether both can stay.\n\
+         4. Go through my changes one by one and check that each is still there. Then build it and tell me how to start it.\n\n\
+         Leave my Smooth settings and chats alone, and do not touch Windows Defender."
+    )
+}
+
 /// Kept in `update.json`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -124,6 +139,8 @@ pub struct Memory {
     pub told: String,
     /// One that did not start and was taken back.
     pub failed: String,
+    /// One the user does not want. Only a newer one is offered again.
+    pub skipped: String,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum News {
@@ -138,6 +155,9 @@ impl Memory {
             f if !f.is_empty() => Some(News::Failed(f)),
             _ => was.filter(|w| *w < own).map(|_| News::Updated),
         }
+    }
+    pub fn skips(&self, v: Version) -> bool {
+        Version::parse(&self.skipped).is_some_and(|s| s >= v)
     }
     /// Whether this version is still news. It is only once.
     pub fn tell(&mut self, v: Version) -> bool {
@@ -197,9 +217,26 @@ mod tests {
         assert_eq!(read(r#"{"message": "Not Found"}"#), None);
     }
     #[test]
+    fn a_message_for_claude() {
+        let t = for_claude(Version(2026, 12, 2), r"D:\smooth");
+        assert!(t.contains(r"Its code is in D:\smooth.") && t.contains("tag v2026.12.2") && !t.contains("  "), "{t}");
+        assert!(for_claude(Version(2026, 12, 2), "").contains("Find the folder"));
+    }
+    #[test]
     fn told_once() {
         let mut m = Memory::default();
         assert!(m.tell(Version(0, 3, 0)) && !m.tell(Version(0, 3, 0)) && !m.tell(Version(0, 2, 9)) && m.tell(Version(0, 3, 1)));
+    }
+    #[test]
+    fn skipped_until_a_newer_one() {
+        let mut m = Memory::default();
+        assert!(!m.skips(Version(2026, 12, 2)));
+        m.skipped = Version(2026, 12, 2).to_string();
+        assert!(m.skips(Version(2026, 12, 2)) && !m.skips(Version(2026, 12, 3)) && !m.skips(Version(2027, 1, 1)));
+        // Kept in the file, and a file from before there was such a thing skips nothing.
+        let again: Memory = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
+        assert_eq!(again, m);
+        assert!(!serde_json::from_str::<Memory>(r#"{"ran": "2026.12.1", "told": "2026.12.2"}"#).unwrap().skips(Version(2026, 12, 2)));
     }
     #[test]
     fn after_an_update() {

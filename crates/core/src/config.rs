@@ -415,13 +415,21 @@ impl Config {
             if let Ok(x) = v.clone().try_into() {
                 return x;
             }
-            // Drop the keys that do not parse, keep the rest.
+            // Drop the keys that do not parse, keep the rest. Of a list or a table only the entries that do not parse: an
+            // older version, put back after an update that did not start, may not know every island on the bar.
             let mut good = toml::Table::new();
             for (key, val) in v.as_table().into_iter().flatten() {
-                let mut one = toml::Table::new();
-                one.insert(key.clone(), val.clone());
-                if toml::Value::Table(one).try_into::<T>().is_ok() {
-                    good.insert(key.clone(), val.clone());
+                let fits = |val: toml::Value| toml::Value::Table([(key.clone(), val)].into_iter().collect()).try_into::<T>().is_ok();
+                let mut val = val.clone();
+                if !fits(val.clone()) {
+                    match &mut val {
+                        toml::Value::Array(a) => a.retain(|x| fits(toml::Value::Array(vec![x.clone()]))),
+                        toml::Value::Table(t) => t.retain(|k, x| fits(toml::Value::Table([(k.to_string(), x.clone())].into_iter().collect()))),
+                        _ => continue,
+                    }
+                }
+                if fits(val.clone()) {
+                    good.insert(key.clone(), val);
                 }
             }
             toml::Value::Table(good).try_into().unwrap_or_default()

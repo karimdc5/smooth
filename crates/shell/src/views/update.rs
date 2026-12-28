@@ -2,6 +2,7 @@
 use super::welcome::badge;
 use crate::state::*;
 use crate::ui::*;
+use crate::update::{CHANGED, UNKNOWN};
 use smooth_compose::painter::Shared;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Note, Release, Version};
@@ -31,12 +32,18 @@ fn places<'a>(sh: &Shared, r: &'a Release, w: f32) -> (Vec<(&'a Note, Rect)>, f3
     });
     (list.collect(), y)
 }
-/// Room for what went wrong, if something did.
-fn trouble(st: &State, sh: &Shared) -> f32 {
-    match &st.update.stage {
-        Stage::Failed(e) => 16.0 + sh.measure(e, 12.5, 400, Some(W - 2.0 * PAD)).1.ceil().min(68.0),
-        _ => 0.0,
+/// What has to be said above the buttons: why this copy is not replaced, or what went wrong.
+fn word(u: &Update) -> Option<&str> {
+    match (&u.stage, u.newer().map(|_| u.code)) {
+        (_, Some(Origin::Changed)) => Some(tr(CHANGED)),
+        (_, Some(Origin::Unknown)) => Some(tr(UNKNOWN)),
+        (Stage::Failed(e), _) => Some(e),
+        _ => None,
     }
+}
+/// Room for it.
+fn trouble(st: &State, sh: &Shared) -> f32 {
+    word(&st.update).map_or(0.0, |t| 16.0 + sh.measure(t, 12.5, 400, Some(W - 2.0 * PAD)).1.ceil().min(68.0))
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
@@ -60,31 +67,32 @@ pub fn draw(ui: &mut Ui) {
     let shown = u.release.as_ref().map_or(own, |r| r.version);
     ui.text(&format!("{} {shown}", smooth_core::APP), rect(head.x, head.y + 1.0, head.w, 25.0), 19.0, 600, c.text);
     let sub = match (&u.stage, newer) {
+        (_, true) if u.skipped => tr("You skipped this version").into(),
         (_, true) => tr("You have {}").replace("{}", &own.to_string()),
         (Stage::Looking, _) => tr("Looking for a new version…").into(),
         _ => tr("This is the newest version").into(),
     };
     ui.text(&sub, rect(head.x, head.y + 26.0, head.w, 18.0), 12.5, 400, c.dim);
+    if let (Some(r), false) = (&u.release, u.busy()) {
+        let label = tr("All changes");
+        let x = head.x + ui.p.measure(&sub, 12.5, 400) + 14.0;
+        let at = rect(x, head.y + 26.0, ui.p.measure(label, 12.5, 600) + 2.0, 18.0);
+        ui.text(label, at, 12.5, 600, c.accent);
+        ui.spot(at.inset(-5.0, -3.0), label, 8.0, Act::Url(r.page.clone()));
+    }
 
     let mut foot = a.cut_bottom(FOOT);
     a.cut_bottom(18.0);
-    if let Stage::Failed(e) = &u.stage {
+    let own = newer && u.code != Origin::Published;
+    if let Some(e) = word(u) {
         let r = a.cut_bottom(trouble(st, ui.p.shared()));
-        ui.para(e, rect(r.x, r.y + 16.0, r.w, r.h - 16.0), 12.5, c.bad);
+        ui.para(e, rect(r.x, r.y + 16.0, r.w, r.h - 16.0), 12.5, if own { c.text } else { c.bad });
     }
     if let Some(r) = &u.release {
         a.cut_top(16.0);
         let h = places(ui.p.shared(), r, a.w).1;
         if h > 0.0 {
             ui.out.body = Some((a, h));
-        }
-        if !u.busy() {
-            let label = tr("All changes");
-            let w = ui.p.measure(label, 13.0, 600) + 26.0;
-            // The words, not the invisible button, line up with what is above.
-            foot.x -= 13.0;
-            foot.w += 13.0;
-            ui.button(foot.cut_left(w), None, label, Kind::Quiet, Act::Url(r.page.clone()));
         }
     }
     let part = match u.stage {
@@ -111,8 +119,16 @@ pub fn draw(ui: &mut Ui) {
         foot.cut_right(6.0);
     };
     if newer {
-        last(if matches!(u.stage, Stage::Failed(_)) { tr("Try again") } else { tr("Update now") }, Kind::Primary, Act::Update);
-        last(tr("Later"), Kind::Quiet, Act::Close);
+        if own {
+            last(tr("Copy for Claude"), Kind::Primary, Act::UpdateByClaude);
+        } else {
+            last(if matches!(u.stage, Stage::Failed(_)) { tr("Try again") } else { tr("Update now") }, Kind::Primary, Act::Update);
+        }
+        // The way to say no is as plain as the way to say yes.
+        last(tr("Later"), Kind::Normal, Act::Close);
+        if !u.skipped {
+            last(tr("Skip this version"), Kind::Normal, Act::SkipUpdate);
+        }
     } else {
         last(tr("Close"), Kind::Normal, Act::Close);
     }

@@ -45,7 +45,10 @@ themselves, and nobody takes them for those of the original project.
    If Windows Defender flags it, stop here: do not publish it, and do not change it to get past Defender.
 5. `tools\release.ps1 publish` offers the very same file to everybody. Every copy of Smooth hears of it within six hours.
 
-To take a release back, delete it on GitHub and publish a higher number: nobody goes back to a lower one. There is no key to sign with. Who can push
+To take a release back, run `tools\release.ps1 hold`. Nobody is offered it from then on, and a copy that shows the offer already cannot fetch it.
+Nothing is deleted, and `publish` brings it back. Whoever has updated keeps it until a higher number is out: nobody goes back to a lower one.
+
+There is no key to sign with. Who can push
 to this repository can send an update to everybody who has Smooth, so whoever can should have two-factor authentication turned on.
 
 ## Reporting a problem

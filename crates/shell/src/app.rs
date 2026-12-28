@@ -2192,9 +2192,10 @@ impl App {
                 self.later(Tick::Update, 30 * 60_000);
             }
         }
+        self.st.update.skipped = self.st.update.newer().is_some_and(|r| self.memory.skips(r.version));
         self.dirty |= topic::UPDATE;
         // Told once for each version, and not while somebody wants quiet. A later look tells it then.
-        let Some(v) = self.st.update.newer().map(|r| r.version) else { return };
+        let Some(v) = self.st.update.offered().map(|r| r.version) else { return };
         let looking = asked || matches!(self.panel(), Some(What::Update));
         if (looking || !self.quiet() && !self.game) && self.memory.tell(v) {
             let _ = store::save(&crate::update::memory_file(), &self.memory);
@@ -2203,6 +2204,13 @@ impl App {
             }
             self.say_update(&tr("Smooth {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
         }
+    }
+    /// Whoever skips a version hears of it no more. `None`: it is wanted after all.
+    pub fn skip_update(&mut self, v: Option<Version>) {
+        self.st.update.skipped = v.is_some();
+        self.memory.skipped = v.map_or(String::new(), |v| v.to_string());
+        let _ = store::save(&crate::update::memory_file(), &self.memory);
+        self.dirty |= topic::UPDATE;
     }
     /// A timer goes on in the next copy.
     fn keep_timer(&self) {

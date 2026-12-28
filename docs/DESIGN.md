@@ -238,7 +238,16 @@ process means nothing. An app counts as gone when its entry is, and only then do
 ## Updating
 
 `shell/update.rs` does it, `core/release.rs` reads what GitHub says. Smooth looks 40 seconds after it starts and every six hours, and tells about each
-version once. It never installs anything by itself.
+version once. It never installs anything by itself, and nothing in a release can ask for that. A skipped version is in `update.json` and is not offered
+again; a newer one is.
+
+An update replaces the program, so whoever changed the code would lose that from the bar. `shell/built.rs` compares the code with what was published when
+the program is built: the last commit it shares with `main` of this repository, plus everything changed or added since. The outcome is in the program
+(`smooth --built`): `release` from the release workflow, `clean`, `own`, or `unknown` if there is no git to ask. The last two are never replaced, not
+even if a click got through; they get a text for Claude that merges the new version instead.
+
+What people have set up has to survive every version. `core/tests/kept` has the files of a copy in which every setting is changed, and a test that
+nothing of it is lost. Every setting is written to `config.toml`, not only changed ones, so another default does not reach anybody who already has a file.
 
 A release counts if it is neither a draft nor a preview, its number is higher, and it has a file `smooth.exe` in this repository with a
 SHA-256 sum. The sum is the one GitHub works out for every uploaded file, and nothing is run before it matches. It guards against a broken download, not
@@ -273,7 +282,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `chat` | the pictures that were given to him; those that no conversation shows are deleted at the next start |
 | `taskbar.txt` | there only while the taskbar is hidden |
 | `timer.json` | there only during an update: the timer that was running |
-| `update.json` | which version ran last, and which one you have been told about |
+| `update.json` | which version ran last, which one you have been told about, and which one you skipped |
 | `claude.json` | the last plan limits Claude Code reported |
 | `crash.txt` | the last panic, if there was one; it is not sent anywhere |
 
@@ -283,7 +292,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `tour1`, `widget-ai`, `pill-timer`, `update`, `updating`…
+  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `tour1`, `widget-ai`, `pill-timer`, `update`, `update-changed`, `update-skipped`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.

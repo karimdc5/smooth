@@ -135,7 +135,11 @@ Needs Windows 11 on x64. So far it has run on one build of Windows, 26300.
 
 **Updates** come from inside. When there is a new version, the pill says so; a click shows what is new, and *Update now* brings
 it. Smooth is back within a second or two, with a running timer still running. If the new version does not start, the old one takes its place
-again. Nothing is installed without that click, and *Settings → About* has a switch to stop looking.
+again. Nothing is installed without that click: *Later* leaves it for another time, *Skip this version* until there is a newer one, and *Settings → About* has a
+switch to stop looking. Settings, pins, chats and what Rogue remembers stay as they are.
+
+If you have changed the code, a new version does not replace yours. Smooth then has a message for your Claude, which brings the new version in and keeps
+your changes: see [SETUP.md](SETUP.md#when-the-code-was-changed). **Versions up to 2026.12.1 do not notice that yet**, so do not press *Update now* there.
 
 ## What it costs
 
