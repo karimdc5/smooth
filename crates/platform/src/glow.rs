@@ -306,9 +306,10 @@ mod tests {
     #[ignore]
     fn around_a_window() {
         let h = crate::wins::titled(&std::env::var("HANDS").unwrap()).expect("no such window");
-        let tab = crate::tabs::list(h).into_iter().find(|t| t.on).map(|t| t.at);
+        let on = crate::tabs::list(h).into_iter().find(|t| t.on).unwrap_or_default();
+        let tab = Some(on.at).filter(|a| a.2 > 0);
         let since = Instant::now();
-        flash(Light { at: crate::tabs::bounds(h).unwrap(), tab, words: "Bluebird Bakery - Apply".into(), below: "Rogue works here".into() }, Duration::from_millis(2500));
+        flash(Light { at: crate::tabs::bounds(h).unwrap(), tab, words: on.title, below: "Rogue works here".into() }, Duration::from_millis(2500));
         println!("{:?}", since.elapsed());
         std::thread::sleep(Duration::from_millis(3200));
     }

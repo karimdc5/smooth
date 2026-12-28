@@ -12,7 +12,7 @@ use crate::people;
 use smooth_core::i18n::tr;
 use smooth_platform::hands::{browser, Trouble};
 use smooth_platform::pilot::{on_top, Role, Thing, View};
-use smooth_platform::util::{self, thread};
+use smooth_platform::util;
 use smooth_platform::watch::{self, Why};
 use smooth_platform::{image, wins};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
@@ -1186,7 +1186,7 @@ pub mod tests {
         // Whatever else is open is left alone.
         *lock(&OURS) = wins::Lister::default().list().iter().map(|x| x.hwnd).filter(|h| *h != w).collect();
         let (link, rx) = Link::new(0);
-        thread("yes", move || {
+        util::thread("yes", move || {
             for m in rx {
                 if let Msg::Pilot(_, s) = m {
                     println!("  {s:?}");
@@ -1229,7 +1229,14 @@ pub mod tests {
         let reach = folders::Reach { on: std::env::var_os("SMOOTH_DISK").is_some(), spared: vec![] };
         let run = |n: usize| Run { link: &link, turn: 1, turns: &turns[..n], around: &around, reach: &reach, facts: "", ways: &ways, ask_first: std::env::var_os("ASK").is_some(), mouse: std::env::var_os("KEYS").is_none(), brain: &brain };
         let since = Instant::now();
-        let (mut text, mut links, mut task) = super::run(&run(1), Task { goal: q.clone(), window: w, title: wins::title(w), ..Default::default() }, || true);
+        // Which of its tabs, found by the words as in the chat.
+        let ours = lock(&OURS).clone();
+        let start = match aim::find(&q, &aim::all(&ours), w, None, None) {
+            aim::Found::Here(Some(a), reads) => Task { goal: q.clone(), window: a.window, title: a.title.clone(), tab: a.tab.clone(), aim: Some(a), reads, ..Default::default() },
+            f => return println!("which one? {f:?}"),
+        };
+        println!("works in {:?}, reads {:?}", start.title, start.reads.iter().map(|a| &a.title).collect::<Vec<_>>());
+        let (mut text, mut links, mut task) = super::run(&run(1), start, || true);
         for n in 2..=turns.len() {
             println!("=> {text}\n<= {}", turns[n - 1].question);
             task.done.push(format!("The user said: {}", turns[n - 1].question));
