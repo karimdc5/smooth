@@ -10,6 +10,7 @@ use std::path::Path;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Storage::FileSystem::*;
+use windows::Win32::System::Diagnostics::Debug::{SetThreadErrorMode, SEM_FAILCRITICALERRORS, THREAD_ERROR_MODE};
 use windows::Win32::System::Ioctl::*;
 use windows::Win32::System::Memory::*;
 use windows::Win32::System::IO::DeviceIoControl;
@@ -95,6 +96,14 @@ pub fn all() -> Vec<String> {
 }
 /// What a disk is, and where its journal stands. `path` may be any folder on it. `None` if there is nothing in the drive.
 pub fn about(path: &str) -> Option<Disk> {
+    // An empty card reader is no reason to ask for a card.
+    let mut before = THREAD_ERROR_MODE(0);
+    let _ = unsafe { SetThreadErrorMode(SEM_FAILCRITICALERRORS, Some(&mut before)) };
+    let d = is(path);
+    let _ = unsafe { SetThreadErrorMode(before, None) };
+    d
+}
+fn is(path: &str) -> Option<Disk> {
     let h = open(&format!("{path}\\"), FILE_READ_ATTRIBUTES.0)?;
     let mut serial = 0;
     unsafe { GetVolumeInformationByHandleW(h.0, None, Some(&mut serial), None, None, None) }.ok()?;

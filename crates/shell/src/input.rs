@@ -134,7 +134,7 @@ impl App {
                     return;
                 }
                 match (slot, drag.clone()) {
-                    (_, Some(path)) if far > TAKE_DRAG && matches!(self.panel(), Some(What::Start)) => {
+                    (_, Some(path)) if far > TAKE_DRAG && matches!(self.screens[n].surface(*slot).map(|s| &s.what), Some(What::Start)) => {
                         let (slot, place, scale) = (*slot, *place, self.screens[n].scale);
                         self.grab = Grab::None;
                         self.feel(n, slot, place, None);

@@ -426,14 +426,16 @@ impl<'a> List<'a> {
     }
     pub fn disks(&self) -> Vec<Disk> {
         self.disks
-            .chunks_exact(DISK)
+            .as_chunks::<DISK>()
+            .0
+            .iter()
             .map(|d| Disk { path: self.name(u32_at(d, 0) as usize).into(), serial: u32_at(d, 1), id: self.id(u32_at(d, 0) as usize), journal: u64_at(d, 8), usn: u64_at(d, 16) as i64, walked: u64_at(d, 24) as i64, whole: u64_at(d, 32) as i64 })
             .collect()
     }
     /// How far it is on each disk by now, and where in the file that is, for when nothing else is new.
     pub fn marks(&self, now: &[Disk]) -> (u64, Vec<u8>) {
         let mut b = self.disks.to_vec();
-        for (d, was) in b.chunks_exact_mut(DISK).zip(self.disks()) {
+        for (d, was) in b.as_chunks_mut::<DISK>().0.iter_mut().zip(self.disks()) {
             if let Some(n) = now.iter().find(|n| n.path == was.path && n.serial == was.serial && n.journal == was.journal) {
                 for (i, x) in [n.usn, n.walked, n.whole].into_iter().enumerate() {
                     d[16 + i * 8..24 + i * 8].copy_from_slice(&x.to_le_bytes());
@@ -449,7 +451,7 @@ impl<'a> List<'a> {
         let top = u32_at(self.disks, k * DISK / 4) as usize;
         let mut own = vec![false; self.folders.len() / FOLDER_ROW];
         let mut out = HashSet::new();
-        for (row, r) in self.folders.chunks_exact(FOLDER_ROW).enumerate() {
+        for (row, r) in self.folders.as_chunks::<FOLDER_ROW>().0.iter().enumerate() {
             let i = u32_at(r, 0) as usize;
             let up = self.row(self.parent(i));
             if i == top || up < row && own[up] {
@@ -485,7 +487,7 @@ impl<'a> List<'a> {
         let mut out = vec![0u16; n + 1];
         out[n] = OUT;
         let mut name = Name::default();
-        for (row, r) in self.folders.chunks_exact(FOLDER_ROW).enumerate() {
+        for (row, r) in self.folders.as_chunks::<FOLDER_ROW>().0.iter().enumerate() {
             let i = u32_at(r, 0) as usize;
             let (f, up) = (self.flag(i), self.row(self.parent(i)));
             let mut s = if up < row { out[up] } else { 0 };
@@ -535,8 +537,8 @@ impl<'a> List<'a> {
         }
         let state = self.states(words);
         let mut name = Name::default();
-        for (i, l) in self.letters.chunks_exact(4).enumerate() {
-            let l = u32::from_le_bytes(l.try_into().unwrap());
+        for (i, l) in self.letters.as_chunks::<4>().0.iter().enumerate() {
+            let l = u32::from_le_bytes(*l);
             // In the name, or else in the folder or by its kind, which takes a closer look.
             let missing = |w: &Word| (w.letters & !FOREIGN & !l).count_ones() as usize;
             let some = words.is_empty() || words.iter().any(|w| missing(w) == 0 || w.kind.is_some() || loose && missing(w) <= w.slips());
@@ -571,7 +573,7 @@ impl<'a> List<'a> {
                 let here = if missing(w) == 0 { name.holds(&w.text) } else { None }.or_else(|| if loose { name.nearly(w) } else { None });
                 let by_kind = || w.kind.is_some_and(|k| k.holds(name.ending(), folder)).then_some(BY_KIND);
                 let by_folder = || (near >> k & 1 == 1).then_some(BY_FOLDER);
-                named |= here.is_some_and(|s| s < BY_KIND || s >= 600);
+                named |= here.is_some_and(|s| !(BY_KIND..600).contains(&s));
                 here.or_else(by_kind).or_else(by_folder).map(|s| sum += s).is_some()
             });
             if !fits {
@@ -771,7 +773,7 @@ impl Book {
                 Some(all) => {
                     let numbers = numbers.get_or_insert_with(|| {
                         let mut m = HashMap::new();
-                        for row in old.folders.chunks_exact(FOLDER_ROW) {
+                        for row in old.folders.as_chunks::<FOLDER_ROW>().0 {
                             let i = u32_at(row, 0) as usize;
                             let mut top = i;
                             while old.parent(top) != top {
@@ -811,7 +813,7 @@ impl Book {
                             continue;
                         }
                         let trunk = e.folder && rules.home.iter().any(|h| leads_to(&at, h));
-                        let f = e.folder as u8 * FOLDER | e.away as u8 * AWAY | rank << 4 | trunk as u8 * TRUNK;
+                        let f = (e.folder as u8 * FOLDER) | (e.away as u8 * AWAY) | (rank << 4) | (trunk as u8 * TRUNK);
                         let i = b.add(&e.name, node, e.time, e.made, e.size, f, e.id);
                         if e.folder {
                             let moved = || top.and_then(|t| numbers.get(&(t, e.id)).copied()).filter(|_| e.id != 0 && r.disk.journal != 0);

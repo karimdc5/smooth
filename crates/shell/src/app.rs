@@ -668,6 +668,8 @@ impl App {
             Tick::Names => {
                 if self.st.cfg.search.files && !self.game {
                     jobs::names(&self.link, crate::finder::Care::Whole);
+                } else if !self.st.cfg.search.files && self.st.chat.talks.no_files {
+                    util::thread("names", crate::finder::forget);
                 }
                 self.after(Tick::Names, if self.game { 10 * 60_000 } else { 2 * 60 * 60_000 });
             }

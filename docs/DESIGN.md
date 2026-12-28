@@ -152,6 +152,24 @@ mouse from ours, or the bar would stand still for as long. Only copying is offer
 The picture on the pointer is ours: Windows draws one only over programs that ask for it, and none on the way there. It leans back from the way it
 goes, and a screenshot that nobody took flies back into the pill.
 
+## Finding files
+
+There is one list of names (`names.idx`), for Start and for Rogue. `core/find.rs` has all of it that needs no Windows: what the words mean, how well a
+name fits, and the list itself; `platform/disk.rs` reads folders and the journal; `shell/finder.rs` decides when.
+
+- The list is a block of columns that is mapped into memory and searched where it lies. The first column has a bit for each letter in a name, which rules
+  out most names by one comparison. So some 400 000 names take 10 to 40 ms and hardly any memory of our own.
+- NTFS keeps a journal of every change. `FSCTL_READ_UNPRIVILEGED_USN_JOURNAL` reads it without administrator rights; it leaves out the names but not the
+  numbers of the folders, and only those are read again. That happens when Start opens. Nothing watches the disks in the meantime.
+- Reading the file table of the disk would be faster the first time, but only an administrator may. The index of Windows took 220 to 530 ms for a question
+  here, knows only some folders, and forgives no typing mistakes. It is still asked for words inside of files, after the names, and until there is a list.
+- A disk without a journal (exFAT, FAT) is looked through again when somebody types, if the last time was more than five minutes ago.
+- The first time, all disks are looked through at the lowest priority, first where people keep things. While a game runs or on battery it stops, and the
+  folders that were not reached are marked and come later.
+- Left out: Windows, `AppData`, hidden things, what tools have made, what the user keeps from Rogue, and our own folder. Installed programs come last.
+- Files that are only in OneDrive are listed, but never opened for a picture or a word.
+- `used.txt` remembers what was opened from the results, with a number for each name instead of the name.
+
 ## Taskbar
 
 1. `hide` writes the current state of the taskbar to `taskbar.txt`, then sets it to hide itself and hides its windows. While the file
