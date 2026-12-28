@@ -302,7 +302,13 @@ mod tests {
                         end = format!("ask: {:?}", alike(&all, s.n, q));
                         break;
                     }
-                    "press" if not_them(&all, s.n, q).is_some() => done.push(not_them(&all, s.n, q).unwrap()),
+                    "press" if not_them(&all, s.n, q).is_some() => {
+                        done.push(not_them(&all, s.n, q).unwrap());
+                        if done.iter().filter(|d| d.starts_with("(not pressed")).count() > 2 {
+                            end = "ask: what is the exact name".into();
+                            break;
+                        }
+                    }
                     "press" => {
                         if name.starts_with("Find") {
                             (finding, find) = (true, String::new());

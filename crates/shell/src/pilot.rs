@@ -11,7 +11,7 @@ use crate::people;
 use smooth_core::i18n::tr;
 use smooth_platform::hands::{browser, Trouble};
 use smooth_platform::pilot::{on_top, Role, Thing, View};
-use smooth_platform::util::{self, thread};
+use smooth_platform::util;
 use smooth_platform::watch::{self, Why};
 use smooth_platform::{image, wins};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
@@ -1128,7 +1128,7 @@ pub mod tests {
         // Whatever else is open is left alone.
         *lock(&OURS) = wins::Lister::default().list().iter().map(|x| x.hwnd).filter(|h| *h != w).collect();
         let (link, rx) = Link::new(0);
-        thread("yes", move || {
+        util::thread("yes", move || {
             for m in rx {
                 if let Msg::Pilot(_, s) = m {
                     println!("  {s:?}");
