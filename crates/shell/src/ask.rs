@@ -31,12 +31,12 @@ fn port() -> u16 {
 pub fn asleep() -> String {
     match app().is_some_and(|a| a.is_file()) {
         true => tr("Ollama, the program I run on, does not start. Open Ollama from Start, then ask me again."),
-        false => tr("I need Ollama to think, and it is not on this PC. Get it for free at ollama.com, then add a model as SETUP.md in Smooth's folder says. The rest of Smooth works without me."),
+        false => tr("I need Ollama to think, and it is not on this PC. Get it for free at ollama.com, then add a model: the guide at github.com/karimdc5/smooth says how. The rest of Smooth works without me."),
     }
     .into()
 }
 pub fn brainless() -> String {
-    format!("{}\n\nollama pull {MIDDLE}\n\n{}", tr("Ollama is here, but it has none of the models I can think with. For a graphics card with 8 GB, type this into a terminal (it downloads 6.6 GB):"), tr("SETUP.md in Smooth's folder lists the ones for other PCs."))
+    format!("{}\n\nollama pull {MIDDLE}\n\n{}", tr("Ollama is here, but it has none of the models I can think with. For a graphics card with 8 GB, type this into a terminal (it downloads 6.6 GB):"), tr("The guide at github.com/karimdc5/smooth lists the ones for other PCs."))
 }
 /// Where Ollama installs itself, under `%LOCALAPPDATA%`, and how long it may take to start.
 const APP: &str = r"Programs\Ollama\ollama app.exe";
@@ -50,9 +50,11 @@ const PLAIN: &str = "huihui_ai/qwen3-abliterated:14b-v2";
 const GEMMA: &str = "huihui_ai/gemma-4-abliterated:12b";
 const MIDDLE: &str = "huihui_ai/qwen3.5-abliterated:9b";
 const LIGHT: &str = "huihui_ai/qwen3.5-abliterated:4B";
+/// Whatever the user gave this name, with `ollama cp`, comes before all others.
+const OWN: &str = "rogue:latest";
 /// In which order they are tried.
-const BEST: [&str; 6] = [SMART, QUICK, GEMMA, PLAIN, MIDDLE, LIGHT];
-const FAST: [&str; 6] = [QUICK, GEMMA, MIDDLE, LIGHT, SMART, PLAIN];
+const BEST: [&str; 7] = [OWN, SMART, QUICK, GEMMA, PLAIN, MIDDLE, LIGHT];
+const FAST: [&str; 7] = [OWN, QUICK, GEMMA, MIDDLE, LIGHT, SMART, PLAIN];
 /// The model that answers, as it is on this computer.
 #[derive(Clone, Debug)]
 pub struct Brain {
@@ -68,7 +70,7 @@ impl Brain {
         // With more than this they would not fit on the graphics cards they are for.
         let (context, memory) = match name {
             PLAIN => (8192, 11_000),
-            MIDDLE | LIGHT => (16384, 26_000),
+            OWN | MIDDLE | LIGHT => (16384, 26_000),
             _ => (32768, 60_000),
         };
         Brain { name: name.into(), sees, context, memory }
@@ -78,6 +80,7 @@ impl Brain {
         match &self.name[..] {
             SMART => "Qwen4 35B",
             QUICK | GEMMA => "Gemma 4 12B",
+            OWN => "Your own model",
             MIDDLE => "Qwen3.5 9B",
             LIGHT => "Qwen3.5 4B",
             _ => "Qwen3 14B",
@@ -1974,6 +1977,14 @@ pub mod tests {
     /// What `Around` is on this computer, but for the town.
     pub fn here() -> Around {
         Around { now: util::local_now(), utc: util::now(), h24: false, fahrenheit: true, town: Some(smooth_core::feeds::Town { name: "Portland".into(), region: "Oregon".into(), lat: 45.52, lon: -122.68 }), front: None }
+    }
+    /// Needs a server at the port in SMOOTH_OLLAMA. Which model he takes there, or what he says without one.
+    #[test]
+    #[ignore]
+    fn whom_he_finds() {
+        for mode in [Mode::Deep, Mode::Quick] {
+            println!("{mode:?}: {:?}", if wake() { Brain::find(mode).map(|b| (b.name.clone(), b.title(), b.sees, b.context)).ok_or_else(brainless) } else { Err(asleep()) });
+        }
     }
     /// Needs Ollama and the model. What each question is taken for.
     #[test]

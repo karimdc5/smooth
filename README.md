@@ -6,7 +6,7 @@
 > December 2026. It adds **Rogue**, a local AI character who lives on the bar and in a chat of his own and runs on
 > [Ollama](https://ollama.com), and also a Spotify panel, a headset battery, apps kept on every screen, and Alt+; in the
 > window switcher. It is not made or endorsed by the author of Smooth, and is under the same licence, the [GNU GPL, version 3](LICENSE).
-> The download below is the original program, without these changes: to get this version, build it yourself.
+> There is no download of this version: [let Claude set it up](SETUP.md), or [build it yourself](#getting-it).
 
 ![Dark theme: quick settings, home panel and Start above the bar](docs/images/dark.jpg)
 
@@ -109,7 +109,13 @@ Replacing a part of the system is only acceptable if it can never leave you with
 
 ## Getting it
 
-Download `smooth.exe` from the [latest release](https://github.com/fursonek/smooth/releases/latest). It is one file:
+**With Claude Code:** paste this into it, and it goes through [SETUP.md](SETUP.md) with you.
+
+> Set up Smooth on this PC for me. Read https://raw.githubusercontent.com/karimdc5/smooth/main/SETUP.md first and follow it. I'm not
+> technical, so tell me in plain words what you're about to do, and ask me before you install or download anything.
+
+**By hand:** get [Rust](https://rustup.rs) and the Visual Studio C++ build tools, and run `cargo build --release`; the program is then in
+`target\release`. It is one file:
 
 ```
 smooth.exe --try        beside the Windows taskbar, no keys taken
@@ -117,8 +123,7 @@ smooth.exe              the real thing
 smooth.exe --install    copies it to your programs, with a shortcut
 ```
 
-The file is not signed, so Windows may warn about it the first time. To build it yourself, get [Rust](https://rustup.rs) and the
-Visual Studio C++ build tools, and run `cargo build --release`; the program is then in `target\release`.
+The file is not signed, so Windows may warn about it. For Rogue you also need Ollama and a model, see [SETUP.md](SETUP.md#5-rogue-ollama-and-a-model).
 
 `--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it. Settings, to-dos and the rest live in
 `%LOCALAPPDATA%\Smooth`; `config.toml` can be edited by hand.
@@ -153,7 +158,7 @@ else talks to the network only once you switch it on:
 
 | | |
 |---|---|
-| New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
+| New versions | nothing about you or your computer, to [GitHub](https://github.com/karimdc5/smooth/releases) |
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
