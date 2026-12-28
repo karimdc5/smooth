@@ -522,7 +522,8 @@ impl App {
             }
             Slide::App(exe) => {
                 for x in self.st.sound.sessions.iter_mut().filter(|x| x.exe == *exe) {
-                    x.volume = v;
+                    // Setting it also makes the app heard again.
+                    (x.volume, x.muted) = (v, false);
                 }
                 let _ = self.to.audio.send(audio::Cmd::Session(exe.clone(), v));
                 self.dirty |= topic::SOUND;
@@ -540,6 +541,12 @@ impl App {
                     self.dirty |= topic::MEDIA;
                 }
             }
+            Slide::SpotifySeek => {
+                if let Some(t) = &mut self.st.spotify {
+                    (t.position, t.at) = (t.duration * v as f64, Instant::now());
+                    self.dirty |= topic::MEDIA;
+                }
+            }
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
@@ -548,6 +555,9 @@ impl App {
         // A song is moved once, when the finger lifts.
         if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
             let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(t.position));
+        }
+        if let (Slide::SpotifySeek, Some(t)) = (s, &self.st.spotify) {
+            let _ = self.to.media.send(smooth_platform::media::Cmd::SpotifySeek(t.position));
         }
     }
 

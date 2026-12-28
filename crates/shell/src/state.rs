@@ -33,6 +33,8 @@ pub enum What {
     Shot,
     /// A new version, and what is new in it.
     Update,
+    /// The song Spotify has, its volume and its words.
+    Spotify,
     Switcher,
     Quick(Quick),
     Widget(Island),
@@ -122,6 +124,7 @@ pub enum Slide {
     Brightness(isize),
     App(String),
     Seek,
+    SpotifySeek,
     Tint,
     IconSize,
 }
@@ -163,6 +166,8 @@ pub enum Act {
     Window(isize),
     CloseWindow(isize),
     Media(os::media::Cmd),
+    /// Show or hide the words of the song.
+    SpotifyLyrics,
     Timer(i64),
     Focus,
     TimerPause,
@@ -327,10 +332,15 @@ pub enum Pill {
     Shot,
     Code,
     Timer,
+    /// Spotify is playing, whatever else is.
+    Spotify,
     Media,
     Next(usize),
     Idle,
 }
+
+/// The cover of an album, the same ready to be drawn, and its colour.
+pub type Cover = (Arc<Pixels>, Rc<Bitmap>, Option<Color>);
 
 pub struct State {
     pub cfg: Config,
@@ -359,12 +369,22 @@ pub struct State {
 
     pub track: Option<os::media::Track>,
     pub players: Vec<os::media::Player>,
-    pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
+    pub cover: Option<Cover>,
+    /// What Spotify has, playing or not, even while another player is the current one.
+    pub spotify: Option<os::media::Track>,
+    pub spotify_cover: Option<Cover>,
+    pub spotify_lyrics_open: bool,
+    /// The words of that song.
+    pub lyrics: os::lyrics::LyricsState,
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
     pub mixer: bool,
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
+    /// The Corsair headset's charge in percent; None when it is off or does not answer.
+    pub headset: Option<u8>,
+    /// Whether the headset has been asked at least once.
+    pub headset_read: bool,
     pub screens: Vec<os::power::Screen>,
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
@@ -450,11 +470,17 @@ impl State {
             track: None,
             players: vec![],
             cover: None,
+            spotify: None,
+            spotify_cover: None,
+            spotify_lyrics_open: false,
+            lyrics: Default::default(),
             levels: Default::default(),
             sound: Default::default(),
             mixer: false,
             net: Default::default(),
             battery: None,
+            headset: None,
+            headset_read: false,
             screens: vec![],
             mode: None,
             plans: vec![],
@@ -593,6 +619,8 @@ impl State {
             Pill::Code
         } else if self.timer.is_some() {
             Pill::Timer
+        } else if self.spotify.as_ref().is_some_and(|t| t.playing) {
+            Pill::Spotify
         } else if self.track.as_ref().is_some_and(|t| t.playing) {
             Pill::Media
         } else if let Some(i) = self.next_event() {
@@ -604,6 +632,10 @@ impl State {
         } else {
             Pill::Idle
         }
+    }
+    /// The volume of Spotify, while it has one.
+    pub fn spotify_sound(&self) -> Option<&os::audio::Session> {
+        self.sound.sessions.iter().find(|s| os::media::is_spotify(&os::util::file_stem(&s.exe)))
     }
     /// T3 Code, if it is installed.
     pub fn t3(&self) -> Option<&os::apps::App> {
@@ -670,6 +702,34 @@ mod tests {
         // With a single bar nothing may go missing.
         st.cfg.bar.all_screens = false;
         assert_eq!(shown(&st, 1), "pin0 a2 b1");
+    }
+    #[test]
+    fn spotify_has_the_pill_only_while_it_plays() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        let track = |app: &str, playing| os::media::Track {
+            app: app.into(),
+            title: "x".into(),
+            artist: String::new(),
+            cover: None,
+            playing,
+            position: 0.0,
+            duration: 0.0,
+            at: Instant::now(),
+            can_next: true,
+            can_prev: true,
+            can_seek: true,
+            sources: 2,
+        };
+        st.track = Some(track("MSEdge", true));
+        st.spotify = Some(track("Spotify.exe", true));
+        assert_eq!(st.pill(), Pill::Spotify);
+        st.volume_until = Some(Instant::now() + Duration::from_secs(60));
+        assert_eq!(st.pill(), Pill::Volume);
+        st.volume_until = None;
+        st.spotify = Some(track("Spotify.exe", false));
+        assert_eq!(st.pill(), Pill::Media);
+        (st.track, st.spotify) = (None, None);
+        assert_eq!(st.pill(), Pill::Idle);
     }
     #[test]
     fn a_holiday_lasts_all_day() {

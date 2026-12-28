@@ -22,7 +22,7 @@ use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
-use smooth_platform::{audio, keys, media, net, notify, power, taskbar, tray, util, wins};
+use smooth_platform::{audio, keys, lyrics, media, net, notify, power, taskbar, tray, util, wins};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -38,7 +38,11 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub enum Tick {
     Minute,
     Second,
+    /// The next second of the song in the Spotify panel, or its next line.
+    Song,
     Stats,
+    /// Ask the headset for its battery.
+    Headset,
     /// Something the pill shows has run out.
     Pill,
     Windows,
@@ -123,6 +127,7 @@ struct Passing {
 pub struct Services {
     pub audio: Sender<audio::Cmd>,
     pub media: Sender<media::Cmd>,
+    pub lyrics: Sender<lyrics::Query>,
     pub net: Sender<net::Cmd>,
     pub notes: Sender<notify::Cmd>,
     pub light: Sender<power::Cmd>,
@@ -222,6 +227,15 @@ pub struct App {
     quit: bool,
 }
 
+/// Get the cover of a song ready to be drawn, unless it is still the same one.
+fn put_on(cover: &mut Option<Cover>, t: Option<&media::Track>) {
+    match t.and_then(|t| t.cover.as_ref()) {
+        Some(p) if cover.as_ref().is_some_and(|c| std::sync::Arc::ptr_eq(&c.0, p)) => {}
+        Some(p) => *cover = Some((p.clone(), Bitmap::new(p.w, p.h, p.bgra.clone()), smooth_core::color::accent(&p.rgba()))),
+        None => *cover = None,
+    }
+}
+
 pub fn file(name: &str) -> PathBuf {
     util::data_dir().join(name)
 }
@@ -247,7 +261,8 @@ impl App {
         st.autostart = crate::install::autostart();
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
-            media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
+            media: media::start(link.post(Msg::Track), link.post(Msg::Players), link.post(Msg::Spotify)),
+            lyrics: lyrics::start(link.post(Msg::Lyrics)),
             net: net::start(link.post(Msg::Net)),
             notes: notify::start(link.post(Msg::Notes)),
             light: power::brightness(link.post(Msg::Screens)),
@@ -478,6 +493,14 @@ impl App {
         } else if !stats {
             self.cancel(Tick::Stats);
         }
+        // The headset's battery, every 20 seconds while its island is on the bar.
+        if bar && self.st.cfg.bar.order.contains(&Island::Headset) {
+            if !self.waiting(Tick::Headset) {
+                self.after(Tick::Headset, 0);
+            }
+        } else {
+            self.cancel(Tick::Headset);
+        }
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
@@ -487,6 +510,11 @@ impl App {
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
         } else if home && playing {
             self.after(Tick::Second, 1000);
+        }
+        // Set anew every time: after a jump in the song the old moment means nothing.
+        match crate::views::spotify::next_change(&self.st).filter(|_| self.panel() == Some(&What::Spotify)) {
+            Some(secs) => self.later(Tick::Song, (secs * 1000.0) as u64 + 5),
+            None => self.cancel(Tick::Song),
         }
         // When does what the pill shows run out?
         let now = Instant::now();
@@ -524,6 +552,7 @@ impl App {
                 }
                 self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
             }
+            Tick::Song => self.dirty |= topic::MEDIA,
             Tick::Stats => {
                 let top = match self.shown.panel.as_ref().map(|p| &p.what) {
                     Some(What::Widget(Island::Memory)) => Some(true),
@@ -531,6 +560,12 @@ impl App {
                     _ => None,
                 };
                 let _ = self.to.stats.send(top);
+            }
+            Tick::Headset => {
+                jobs::headset(&self.link);
+                if self.st.cfg.bar.order.contains(&Island::Headset) {
+                    self.after(Tick::Headset, 20_000);
+                }
             }
             Tick::Pill => {
                 let now = Instant::now();
@@ -847,18 +882,29 @@ impl App {
                 self.dirty |= topic::PLAYERS;
             }
             Msg::Track(t) => {
-                let new = t.as_ref().and_then(|t| t.cover.clone());
-                match new {
-                    Some(p) => {
-                        if !st.cover.as_ref().is_some_and(|c| std::sync::Arc::ptr_eq(&c.0, &p)) {
-                            let tint = smooth_core::color::accent(&p.rgba());
-                            st.cover = Some((p.clone(), Bitmap::new(p.w, p.h, p.bgra.clone()), tint));
-                        }
-                    }
-                    None => st.cover = None,
-                }
+                put_on(&mut st.cover, t.as_ref());
                 st.track = t;
                 self.dirty |= topic::MEDIA;
+            }
+            Msg::Spotify(mut t) => {
+                put_on(&mut st.spotify_cover, t.as_ref());
+                let same = matches!((&st.spotify, &t), (Some(a), Some(b)) if (&a.title, &a.artist) == (&b.title, &b.artist));
+                if !same {
+                    st.lyrics = lyrics::LyricsState::Idle;
+                } else if let (Some(new), Some(old), crate::input::Grab::Slide(Slide::SpotifySeek, ..)) = (&mut t, &st.spotify, &self.grab) {
+                    // While the song is being moved, the hand knows better where it is.
+                    (new.position, new.at) = (old.position, old.at);
+                }
+                st.spotify = t;
+                self.dirty |= topic::MEDIA;
+                self.ask_lyrics(false);
+            }
+            Msg::Lyrics(a) => {
+                // It may be about the song before this one.
+                if st.spotify.as_ref().is_some_and(|t| (&t.title, &t.artist) == (&a.title, &a.artist)) {
+                    st.lyrics = a.state;
+                    self.dirty |= topic::MEDIA;
+                }
             }
             Msg::Levels(v) => {
                 st.levels = v;
@@ -1006,6 +1052,13 @@ impl App {
             Msg::Events(v) => {
                 st.events = v;
                 self.dirty |= topic::AGENDA;
+            }
+            Msg::Headset(p) => {
+                if st.headset != p || !st.headset_read {
+                    st.headset = p;
+                    st.headset_read = true;
+                    self.dirty |= topic::STATS;
+                }
             }
             Msg::Github(v) => {
                 st.github = v;
@@ -1524,10 +1577,20 @@ impl App {
         self.soft = true;
         self.dirty |= topic::VIEW;
     }
+    /// Look for the words of what Spotify has, once somebody wants to see them. `again`: also if there were none.
+    pub fn ask_lyrics(&mut self, again: bool) {
+        use lyrics::LyricsState as L;
+        let wanted = self.st.spotify_lyrics_open && self.panel() == Some(&What::Spotify);
+        let open = matches!(self.st.lyrics, L::Idle) || again && matches!(self.st.lyrics, L::Unavailable);
+        let Some(t) = self.st.spotify.as_ref().filter(|_| wanted && open) else { return };
+        let q = lyrics::Query { artist: t.artist.clone(), title: t.title.clone(), duration: t.duration };
+        self.st.lyrics = if self.to.lyrics.send(q).is_ok() { L::Loading } else { L::Unavailable };
+        self.dirty |= topic::MEDIA;
+    }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
         self.st.mixer = false;
-        let watch = matches!(w, What::Quick(Quick::Sound));
+        let watch = matches!(w, What::Quick(Quick::Sound) | What::Spotify);
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
             What::Start => {
@@ -1540,6 +1603,7 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
+            What::Spotify => self.ask_lyrics(true),
             What::Home => {
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();

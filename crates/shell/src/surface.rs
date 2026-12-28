@@ -29,6 +29,8 @@ pub struct Cx<'a> {
 }
 
 const TILE: f32 = 480.0;
+/// How long a list that follows something stays where the user scrolled it.
+const READING: Duration = Duration::from_secs(4);
 /// How much an icon grows right under the pointer.
 const GROWTH: f32 = 1.4;
 
@@ -57,6 +59,9 @@ struct Body {
     area: Rect,
     total: f32,
     scroll: f32,
+    /// What was last brought to the middle, and when the user last scrolled away from it.
+    followed: Option<Rect>,
+    turned: Option<Instant>,
     out: Out,
 }
 
@@ -78,7 +83,7 @@ impl Body {
         thumb.SetOpacity(0.0)?;
         clip.Children()?.InsertAtTop(&thumb)?;
         host.Children()?.InsertAtTop(&clip)?;
-        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default() })
+        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, followed: None, turned: None, out: Out::default() })
     }
     fn paint(&mut self, cx: &Cx, w: &What, again: bool) -> Result<()> {
         let k = cx.scale;
@@ -166,6 +171,25 @@ impl Body {
         } else {
             Ok(())
         }
+    }
+    /// Bring what the view wants to follow to the middle, but not away from someone who is reading elsewhere.
+    fn follow(&mut self, cx: &Cx, w: &What) -> Result<()> {
+        let want = self.out.follow;
+        if want == self.followed || self.turned.is_some_and(|t| t.elapsed() < READING) {
+            return Ok(());
+        }
+        // The first time it is simply there.
+        let spring = self.followed.and(cx.motion.follow()).map(|s| Spring::new(s.omega * 0.6, 1.0));
+        self.followed = want;
+        let Some(r) = want else { return Ok(()) };
+        let to = (r.cy() - self.area.h / 2.0).clamp(0.0, self.limit());
+        if to != self.scroll {
+            self.scroll = to;
+            self.paint(cx, w, false)?;
+            glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
+            self.mark(cx.scale, spring)?;
+        }
+        Ok(())
     }
     fn limit(&self) -> f32 {
         (self.total - self.area.h).max(0.0)
@@ -332,7 +356,9 @@ impl Page {
                     b.mark(k, None)?;
                     self.body = Some(b);
                 }
-                self.body.as_mut().unwrap().paint(cx, w, true)?;
+                let b = self.body.as_mut().unwrap();
+                b.paint(cx, w, true)?;
+                b.follow(cx, w)?;
             }
             None => {
                 if let Some(b) = self.body.take() {
@@ -741,7 +767,10 @@ impl Page {
     pub fn scroll(&mut self, cx: &Cx, w: &What, by: f32) -> Result<bool> {
         let spring = cx.motion.follow().map(|s| Spring::new(s.omega, 1.0));
         match self.body.as_mut().filter(|b| b.limit() > 0.0) {
-            Some(b) => b.go(cx, w, b.scroll + by, spring).map(|_| true),
+            Some(b) => {
+                b.turned = Some(Instant::now());
+                b.go(cx, w, b.scroll + by, spring).map(|_| true)
+            }
             None => Ok(false),
         }
     }

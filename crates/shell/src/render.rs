@@ -142,6 +142,34 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "switcher" => What::Switcher,
+        "spotify" | "spotify-lyrics" | "spotify-plain" | "spotify-loading" | "spotify-none" | "spotify-closed" => {
+            spotify(st);
+            let line = |time, text: &str| os::lyrics::LyricLine { time, text: text.into() };
+            st.spotify_lyrics_open = !matches!(name, "spotify" | "spotify-closed");
+            st.lyrics = match name {
+                "spotify-plain" => os::lyrics::LyricsState::Plain(["The harbour lights are low", "", "And all the boats are home"].map(String::from).to_vec()),
+                "spotify-loading" => os::lyrics::LyricsState::Loading,
+                "spotify-none" => os::lyrics::LyricsState::Unavailable,
+                _ => os::lyrics::LyricsState::Synced(vec![
+                    line(60.0, "The harbour lights are low"),
+                    line(70.0, "And all the boats are home"),
+                    line(76.0, ""),
+                    line(80.0, "Hold on to the quiet hours, they are longer than you know"),
+                    line(88.0, "Green above the water"),
+                    line(94.0, "Green above the snow"),
+                    line(101.0, "And nobody has to go"),
+                ]),
+            };
+            if name == "spotify-closed" {
+                st.spotify = None;
+            }
+            What::Spotify
+        }
+        "pill-spotify" => {
+            spotify(st);
+            st.code = None;
+            What::Island(Island::Pill)
+        }
         "windows" => What::Windows("Notes".into()),
         "media-preview" | "media-paused" => {
             let id = "MSEdge";
@@ -232,6 +260,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             _ => return None,
         },
     }])
+}
+
+/// The song of the demonstration, played by Spotify.
+fn spotify(st: &mut State) {
+    st.spotify = st.track.clone().map(|t| os::media::Track { app: "Spotify.exe".into(), ..t });
+    st.spotify_cover = st.cover.clone();
+    st.sound.sessions.push(os::audio::Session { exe: r"C:\Spotify\Spotify.exe".into(), volume: 0.7, muted: false, playing: true });
 }
 
 /// Somebody has been copying for a while; the pictures are the ones Windows comes with.
@@ -424,7 +459,14 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
         if let Some((r, h)) = out.body {
             p.clip(r);
-            p.inner(rect(r.x, r.y, r.w, h), |p| {
+            // Where the compositor would have scrolled to.
+            let mut up = 0.0;
+            p.inner(rect(r.x, r.y - 1e5, r.w, h), |p| {
+                let mut ui = Ui::new(p, st, ctx);
+                views::body(&mut ui, w);
+                up = ui.out.follow.map_or(0.0, |f| (f.cy() - r.h / 2.0).clamp(0.0, (h - r.h).max(0.0)));
+            });
+            p.inner(rect(r.x, r.y - up, r.w, h), |p| {
                 let mut ui = Ui::new(p, st, ctx);
                 views::body(&mut ui, w);
                 let o = ui.out;

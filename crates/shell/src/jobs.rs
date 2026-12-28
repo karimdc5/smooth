@@ -25,6 +25,9 @@ pub enum Msg {
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
+    /// The song Spotify has, whichever player is the current one.
+    Spotify(Option<os::media::Track>),
+    Lyrics(os::lyrics::Answer),
     Levels([f32; os::audio::BANDS]),
     Sound(os::audio::Sound),
     Net(os::net::Net),
@@ -34,6 +37,8 @@ pub enum Msg {
     Tray(os::tray::Event),
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
+    /// The headset's battery, in percent.
+    Headset(Option<u8>),
     Copied(Copied),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
@@ -208,6 +213,12 @@ pub fn stats(link: &Link) -> Sender<Option<bool>> {
         }
     });
     tx
+}
+
+/// Asks the headset for its battery, away from the interface.
+pub fn headset(link: &Link) {
+    let link = link.clone();
+    thread("headset", move || link.send(Msg::Headset(os::headset::battery())));
 }
 
 static APPS: AtomicU64 = AtomicU64::new(0);

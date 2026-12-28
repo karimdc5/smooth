@@ -127,14 +127,29 @@ impl App {
             }
 
             Act::Media(c) => {
-                if c == media::Cmd::Toggle {
-                    // Do not wait for the player to answer.
-                    if let Some(t) = &mut self.st.track {
-                        (t.position, t.at, t.playing) = (t.now(), Instant::now(), !t.playing);
-                        self.dirty |= topic::MEDIA;
+                // Do not wait for the player to answer. Spotify is often the current one too, and then
+                // both have to agree, or the pill would show it twice in a row.
+                let st = &mut self.st;
+                let current = st.track.as_ref().is_some_and(|t| media::is_spotify(&t.app));
+                let flip = |t: &mut media::Track, on: bool| (t.position, t.at, t.playing) = (t.now(), Instant::now(), on);
+                let (main, own) = match c {
+                    media::Cmd::Toggle => (true, current),
+                    media::Cmd::SpotifyToggle => (current, true),
+                    _ => (false, false),
+                };
+                if main || own {
+                    let on = !if own && !main { &st.spotify } else { &st.track }.as_ref().is_some_and(|t| t.playing);
+                    for t in [st.track.as_mut().filter(|_| main), st.spotify.as_mut().filter(|_| own)].into_iter().flatten() {
+                        flip(t, on);
                     }
+                    self.dirty |= topic::MEDIA;
                 }
                 let _ = self.to.media.send(c);
+            }
+            Act::SpotifyLyrics => {
+                self.st.spotify_lyrics_open ^= true;
+                self.dirty |= topic::VIEW;
+                self.ask_lyrics(true);
             }
             Act::Timer(s) => self.timer(s, false),
             Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true),

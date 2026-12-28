@@ -30,7 +30,15 @@ pub(super) fn toggle_pin(key: String) -> Act {
 
 pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
     let tip = tray_label(ui.st, i);
-    let s = ui.spot(q, &tip, 11.0, Act::Tray(i));
+    let key = &ui.st.tray[i].pin_key;
+    let click = if key.starts_with("app:claude:") {
+        Act::App("Claude_pzs8sxrjxfjjc!Claude".into())
+    } else if key.starts_with("app:grok bot:") {
+        Act::App("electron.app.Grok Bot".into())
+    } else {
+        Act::Tray(i)
+    };
+    let s = ui.spot(q, &tip, 11.0, click);
     s.alt = Act::TrayMenu(i);
     s.tip = Some(tip);
     ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
@@ -58,7 +66,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
-        Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
+        Quick::Tray => (PAD * 2.0 + 48.0 + (tray(st).len() + 1).max(1) as f32 * 46.0).min(500.0),
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
     };
@@ -72,12 +80,8 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         Quick::Tray => {
             let mut a = a;
             head(ui, &mut a, tr("Show on the bar"), None);
-            let n = tray(ui.st).len();
-            if n == 0 {
-                ui.center(tr("No tray icons"), a, 13.0, 400, ui.c.dim);
-            } else {
-                ui.out.body = Some((a, n as f32 * 46.0));
-            }
+            let n = tray(ui.st).len() + 1;
+            ui.out.body = Some((a, n as f32 * 46.0));
         }
         Quick::Wifi => wifi(ui, a),
         Quick::Bluetooth => bluetooth(ui, a),
@@ -358,6 +362,21 @@ pub fn body(ui: &mut Ui, q: Quick) {
     let mut a = ui.p.area();
     match q {
         Quick::Tray => {
+            let r = a.cut_top(46.0).inset(0.0, 2.0);
+            let on = super::bar::spotify_on_bar(st);
+            ui.p.fill(r, 13.0, c.card);
+            ui.toggle(r, 12.0, 13.0, on, "Spotify", Act::Set(Rc::new(|cfg| {
+                if cfg.bar.tray_pins.iter().any(|k| k == super::bar::SPOTIFY_OFF) {
+                    cfg.bar.tray_pins.retain(|k| k != super::bar::SPOTIFY_OFF);
+                } else {
+                    cfg.bar.tray_pins.push(super::bar::SPOTIFY_OFF.to_owned());
+                }
+            })));
+            let mut row = r.inset(12.0, 0.0);
+            ui.picture(&IconRef::App(super::bar::SPOTIFY_APP.into()), row.cut_left(22.0).center(16.0, 16.0));
+            row.cut_left(10.0);
+            row.cut_right(54.0);
+            ui.text("Spotify", row, 13.0, 500, c.text);
             for i in tray(st) {
                 let r = a.cut_top(46.0).inset(0.0, 2.0);
                 let key = st.tray[i].pin_key.clone();

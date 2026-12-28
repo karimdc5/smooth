@@ -69,6 +69,11 @@ pub fn pill_height(st: &State) -> f32 {
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
     let sh = ui.p.shared();
+    if i == Island::Pill && st.pill() == Pill::Spotify {
+        let a = ui.p.area();
+        let tint = super::spotify::color(st);
+        ui.p.fill_gradient(a, super::radius(&What::Island(i), a.h), &[(0.0, tint.alpha(0.34)), (0.55, tint.alpha(0.14)), (1.0, tint.alpha(0.05))], true);
+    }
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
@@ -98,6 +103,7 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Headset => st.headset.map_or_else(|| tr("Headset").to_string(), |p| format!("{} {p}%", tr("Headset"))),
         _ => String::new(),
     }
 }
@@ -125,6 +131,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
+            Pill::Spotify => (st.spotify.as_ref().map(|t| format!("Spotify: {} – {}", t.title, t.artist))?, Act::Toggle(What::Spotify)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
         Island::Memory => w("Memory"),
@@ -135,7 +142,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
-        Island::Status | Island::Apps | Island::Tray => None,
+        Island::Status | Island::Apps | Island::Tray | Island::Headset => None,
     }
 }
 
@@ -234,14 +241,33 @@ fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
     st.cfg.bar.tray_pins.iter().filter_map(|key| st.tray.iter().position(|t| t.available() && t.pin_key == *key))
 }
 
+/// Spotify stays on the bar with the pinned tray icons, even when it has no tray icon of its own.
+pub const SPOTIFY_OFF: &str = "spotify:off";
+pub const SPOTIFY_APP: &str = "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify";
+
+pub fn spotify_on_bar(st: &State) -> bool {
+    !st.cfg.bar.tray_pins.iter().any(|k| k == SPOTIFY_OFF)
+}
+
+fn spotify_icon(ui: &mut Ui, r: Rect) {
+    let q = r.center(32.0, 32.0);
+    let s = ui.spot(q, "Spotify", 11.0, Act::App(SPOTIFY_APP.into()));
+    s.tip = Some("Spotify".into());
+    ui.picture(&IconRef::App(SPOTIFY_APP.into()), q.center(16.0, 16.0));
+}
+
 fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     let pins: Vec<_> = pinned_tray(st).collect();
-    if pins.is_empty() {
+    let spotify = spotify_on_bar(st);
+    if pins.is_empty() && !spotify {
         return;
     }
     let slots = ((ctx.w * 0.18 / 32.0) as usize).max(2);
     let visible = if pins.len() > slots { slots - 1 } else { pins.len() };
     f.gap(5.0);
+    if spotify {
+        f.add(32.0, |ui, r| spotify_icon(ui, r));
+    }
     for &i in &pins[..visible] {
         f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0, 32.0)));
     }
@@ -421,6 +447,26 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
             f.gap(5.0);
             f.text(&span(st.screen.total(day)), 13.0, 600, c.text);
+        }
+        Island::Headset => {
+            match st.headset {
+                Some(p) => {
+                    let v = p as f32 / 100.0;
+                    let c_ring = f.c;
+                    f.add(24.0, |ui, r| {
+                        let col = if p <= 10 { c_ring.bad } else if p <= 20 { c_ring.warn } else { c_ring.accent };
+                        ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, col, c_ring.track);
+                        ui.p.icon(g::HEADPHONES, r, 10.0, c_ring.dim);
+                    });
+                    f.gap(8.0);
+                    f.sized(&format!("{p}%"), "88%", 13.0, 600, c.text);
+                }
+                None => {
+                    gauge(f, 0.0, g::HEADPHONES);
+                    f.gap(8.0);
+                    f.sized("–", "88%", 13.0, 600, c.dim);
+                }
+            }
         }
         Island::Wallpaper => {
             f.x = 5.0;
@@ -611,6 +657,29 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(14.0);
             f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
             f.gap(16.0);
+        }
+        Pill::Spotify => {
+            let Some(t) = &st.spotify else { return };
+            f.gap(8.0);
+            f.add(32.0, |ui, r| super::spotify::cover(ui, t, r.center(32.0, 32.0), 9.0));
+            f.gap(10.0);
+            let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
+            f.add(w.clamp(90.0, 210.0), |ui, r| {
+                if t.artist.is_empty() {
+                    return ui.text(&t.title, r, 13.0, 600, c.text);
+                }
+                ui.text(&t.title, rect(r.x, 6.0, r.w, 18.0), 13.0, 600, c.text);
+                ui.text(&t.artist, rect(r.x, 23.0, r.w, 16.0), 11.5, 400, c.dim);
+            });
+            f.gap(12.0);
+            f.add(30.0, |ui, r| {
+                let r = r.center(30.0, 30.0);
+                let (gl, l) = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
+                ui.p.circle(r.cx(), r.cy(), 15.0, c.track);
+                ui.p.icon(gl, r, 13.0, c.text);
+                ui.spot(r, l, 15.0, Act::Media(smooth_platform::media::Cmd::SpotifyToggle));
+            });
+            f.gap(9.0);
         }
         Pill::Timer => {
             let Some(t) = &st.timer else { return };
