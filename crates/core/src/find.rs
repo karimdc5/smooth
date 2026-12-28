@@ -1047,7 +1047,7 @@ mod tests {
             let l = List::read(&v).unwrap();
             l.search(&Ask::new("resume lisbon photo", now(), 0), now(), &HashMap::new(), 9);
             l.search(&Ask::new("invoce", now(), 0), now(), &HashMap::new(), 9);
-            (l.files(|_, _| true), l.disks());
+            let _ = (l.files(|_, _| true), l.disks());
             Book::new(l, &root(&[11]), &rules(), &mut disk());
         }
     }
