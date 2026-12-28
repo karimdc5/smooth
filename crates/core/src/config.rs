@@ -208,10 +208,14 @@ impl Bar {
             self.tray_pins.retain(|k| k != key);
         } else {
             self.tray_pins.push(key.to_owned());
-            if !self.order.contains(&Island::Tray) {
-                let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
-                self.order.insert(at, Island::Tray);
-            }
+            self.seat_tray();
+        }
+    }
+    /// The group of them has a place on the bar.
+    pub fn seat_tray(&mut self) {
+        if !self.order.contains(&Island::Tray) {
+            let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
+            self.order.insert(at, Island::Tray);
         }
     }
 }
@@ -349,7 +353,8 @@ impl Default for Bar {
             hidden_apps: vec![],
             icons: BTreeMap::new(),
             start_pins: None,
-            tray_pins: vec![],
+            // These two are only there for whoever switches them on.
+            tray_pins: ["spotify:off", "firefox:off"].map(String::from).to_vec(),
         }
     }
 }
@@ -493,7 +498,9 @@ mod tests {
 
     #[test]
     fn tray_pins_keep_their_order_and_their_place_on_the_bar() {
-        let mut c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\"]");
+        let new = Config::default().bar;
+        assert!(new.tray_pins == ["spotify:off", "firefox:off"] && !new.order.contains(&Island::Tray), "nobody else's apps for a new user");
+        let mut c = Config::parse("[bar]\ntray_pins = []\norder = [\"status\", \"pill\", \"apps\"]");
         assert!(c.bar.tray_pins.is_empty() && !c.bar.order.contains(&Island::Tray));
         c.bar.toggle_tray_pin("app:chat:1");
         c.bar.toggle_tray_pin("guid:2222");

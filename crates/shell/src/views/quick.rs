@@ -364,11 +364,12 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let r = a.cut_top(46.0).inset(0.0, 2.0);
                 ui.p.fill(r, 13.0, c.card);
                 let toggle = Act::Set(Rc::new(|cfg| {
-                    let (pins, off) = (&mut cfg.bar.tray_pins, k.off.unwrap_or_default());
-                    if k.on_bar(pins) {
-                        pins.push(off.to_owned());
+                    let off = k.off.unwrap_or_default();
+                    if k.on_bar(&cfg.bar.tray_pins) {
+                        cfg.bar.tray_pins.push(off.to_owned());
                     } else {
-                        pins.retain(|p| p != off);
+                        cfg.bar.tray_pins.retain(|p| p != off);
+                        cfg.bar.seat_tray();
                     }
                 }));
                 ui.toggle(r, 12.0, 13.0, k.on_bar(&st.cfg.bar.tray_pins), k.name, toggle);

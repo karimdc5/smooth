@@ -20,6 +20,24 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const PORT: u16 = 11434;
+/// Another one can be named, to try things apart from the user's own. That one is never started from here.
+fn other() -> Option<u16> {
+    std::env::var("SMOOTH_OLLAMA").ok()?.parse().ok()
+}
+fn port() -> u16 {
+    other().unwrap_or(PORT)
+}
+/// Why there is no answer, and what to do about it.
+pub fn asleep() -> String {
+    match app().is_some_and(|a| a.is_file()) {
+        true => tr("Ollama, the program I run on, does not start. Open Ollama from Start, then ask me again."),
+        false => tr("I need Ollama to think, and it is not on this PC. Get it for free at ollama.com, then add a model as SETUP.md in Smooth's folder says. The rest of Smooth works without me."),
+    }
+    .into()
+}
+pub fn brainless() -> String {
+    format!("{}\n\nollama pull {MIDDLE}\n\n{}", tr("Ollama is here, but it has none of the models I can think with. For a graphics card with 8 GB, type this into a terminal (it downloads 6.6 GB):"), tr("SETUP.md in Smooth's folder lists the ones for other PCs."))
+}
 /// Where Ollama installs itself, under `%LOCALAPPDATA%`, and how long it may take to start.
 const APP: &str = r"Programs\Ollama\ollama app.exe";
 const START: Duration = Duration::from_secs(60);
@@ -28,6 +46,13 @@ const START: Duration = Duration::from_secs(60);
 const SMART: &str = "huihui_ai/Qwen4-abliterated:35b-a3b-UD-IQ4_XS";
 const QUICK: &str = "gemma4-uncensored-vision:12b";
 const PLAIN: &str = "huihui_ai/qwen3-abliterated:14b-v2";
+/// For other computers, see SETUP.md: the quick one as it can be downloaded, one for cards with 8 GB, and one for less.
+const GEMMA: &str = "huihui_ai/gemma-4-abliterated:12b";
+const MIDDLE: &str = "huihui_ai/qwen3.5-abliterated:9b";
+const LIGHT: &str = "huihui_ai/qwen3.5-abliterated:4B";
+/// In which order they are tried.
+const BEST: [&str; 6] = [SMART, QUICK, GEMMA, PLAIN, MIDDLE, LIGHT];
+const FAST: [&str; 6] = [QUICK, GEMMA, MIDDLE, LIGHT, SMART, PLAIN];
 /// The model that answers, as it is on this computer.
 #[derive(Clone, Debug)]
 pub struct Brain {
@@ -40,15 +65,21 @@ pub struct Brain {
 }
 impl Brain {
     fn new(name: &str, sees: bool) -> Brain {
-        // The others would not fit on the graphics card with more than this.
-        let large = name != PLAIN;
-        Brain { name: name.into(), sees, context: if large { 32768 } else { 8192 }, memory: if large { 60_000 } else { 11_000 } }
+        // With more than this they would not fit on the graphics cards they are for.
+        let (context, memory) = match name {
+            PLAIN => (8192, 11_000),
+            MIDDLE | LIGHT => (16384, 26_000),
+            _ => (32768, 60_000),
+        };
+        Brain { name: name.into(), sees, context, memory }
     }
     /// How the user sees it.
     fn title(&self) -> &'static str {
         match &self.name[..] {
             SMART => "Qwen4 35B",
-            QUICK => "Gemma 4 12B",
+            QUICK | GEMMA => "Gemma 4 12B",
+            MIDDLE => "Qwen3.5 9B",
+            LIGHT => "Qwen3.5 4B",
             _ => "Qwen3 14B",
         }
     }
@@ -60,22 +91,22 @@ impl Brain {
         // The live tests can try another one.
         #[cfg(test)]
         if let Ok(m) = std::env::var("ROGUE_MODEL") {
-            return papers::sees(PORT, &m).map(|s| Brain::new(&m, s));
+            return papers::sees(port(), &m).map(|s| Brain::new(&m, s));
         }
         // A game that already fills the graphics card would stutter next to the large one.
         let quick = mode == Mode::Quick || mode == Mode::Auto && crowded();
-        let all = if quick { [QUICK, SMART, PLAIN] } else { [SMART, QUICK, PLAIN] };
-        all.iter().find_map(|m| papers::sees(PORT, m).map(|s| Brain::new(m, s)))
+        let all = if quick { FAST } else { BEST };
+        all.iter().find_map(|m| papers::sees(port(), m).map(|s| Brain::new(m, s)))
     }
     /// Read it into memory. If that does not work, mostly for want of room, a smaller one has to do.
     fn load(self, wanted: impl Fn() -> bool) -> Result<Brain, String> {
-        let others = [QUICK, PLAIN].into_iter().filter(|m| *m != self.name).collect::<Vec<_>>();
+        let others = BEST.into_iter().filter(|m| *m != SMART && *m != self.name).collect::<Vec<_>>();
         let mut why = match self.wakes(&wanted) {
             Ok(()) => return Ok(self),
             Err(e) => e,
         };
         for m in others.into_iter().filter(|_| wanted()) {
-            let Some(b) = papers::sees(PORT, m).map(|s| Brain::new(m, s)) else { continue };
+            let Some(b) = papers::sees(port(), m).map(|s| Brain::new(m, s)) else { continue };
             match b.wakes(&wanted) {
                 Ok(()) => return Ok(b),
                 Err(e) => why = e,
@@ -90,7 +121,7 @@ impl Brain {
     }
     /// It is in memory already, so the answer will not take long.
     fn ready(&self) -> bool {
-        let now = web::get_here(PORT, "/api/ps").and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+        let now = web::get_here(port(), "/api/ps").and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
         now.is_some_and(|v| v["models"].as_array().is_some_and(|m| m.iter().any(|m| m["name"] == self.name.as_str())))
     }
 }
@@ -422,9 +453,9 @@ impl Chat {
             let wanted = || COMB.load(SeqCst) == run;
             let end = |e| link.send(Msg::Combed(Combed { run, end: Some(e), ..Default::default() }));
             if !wake() {
-                return end(Err(tr("Ollama is not running").into()));
+                return end(Err(asleep()));
             }
-            let Some(brain) = Brain::find(mode) else { return end(Err(tr("Ollama does not have the model").into())) };
+            let Some(brain) = Brain::find(mode) else { return end(Err(brainless())) };
             comb(&talks, facts, &brain, wanted, |talk, learn| link.send(Msg::Combed(Combed { run, talk: Some(talk), learn, end: None }))).map_or_else(|e| end(Err(e)), |()| end(Ok(())));
         });
     }
@@ -669,13 +700,13 @@ fn ask(link: &Link, turns: &[Turn], around: Around, talks: &Talks, secret: bool,
         let now = |doing| link.send(Msg::Answer(Answer { turn, doing, ..Default::default() }));
         let looking = |words: &str| link.send(Msg::Answer(Answer { turn, doing: Doing::Looking, musing: format!("“{}”", lookup::cut(words, 90)), ..Default::default() }));
         let fail = |e: &str| link.send(Msg::Answer(Answer { turn, end: Some(Err(e.into())), ..Default::default() }));
-        if !web::answers(PORT, "/api/version") {
+        if !web::answers(port(), "/api/version") {
             now(Doing::Starting);
         }
         if !wake() {
-            return fail(tr("Ollama is not running"));
+            return fail(&asleep());
         }
-        let Some(mut brain) = Brain::find(mode) else { return fail(tr("Ollama does not have the model")) };
+        let Some(mut brain) = Brain::find(mode) else { return fail(&brainless()) };
         if !brain.ready() {
             now(Doing::Loading);
             brain = match brain.load(wanted) {
@@ -837,21 +868,23 @@ pub fn rouse(mode: Mode) {
     thread("ollama", move || {
         if let Some(b) = wake().then(|| Brain::find(mode)).flatten().filter(|b| !b.ready()) {
             let json = serde_json::json!({ "model": b.name, "messages": [], "stream": false, "keep_alive": KEEP, "options": { "num_ctx": b.context } });
-            let _ = web::post_here(PORT, "/api/chat", &json.to_string(), |_| true);
+            let _ = web::post_here(port(), "/api/chat", &json.to_string(), |_| true);
         }
     });
+}
+fn app() -> Option<std::path::PathBuf> {
+    Some(std::path::Path::new(&std::env::var_os("LOCALAPPDATA")?).join(APP))
 }
 /// Returns once Ollama answers, or false if it could not be started.
 fn wake() -> bool {
     // Whoever comes second waits for the first instead of starting it again.
     static WAKING: Mutex<()> = Mutex::new(());
     let _one = WAKING.lock().unwrap_or_else(|e| e.into_inner());
-    let up = || web::answers(PORT, "/api/version");
+    let up = || web::answers(port(), "/api/version");
     if up() {
         return true;
     }
-    let Some(base) = std::env::var_os("LOCALAPPDATA") else { return false };
-    let app = std::path::Path::new(&base).join(APP);
+    let Some(app) = app().filter(|_| other().is_none()) else { return false };
     // `hidden`: only its icon in the tray, as when it starts together with Windows.
     if !app.is_file() || !util::run(&app.to_string_lossy(), "hidden", false) {
         return false;
@@ -1554,7 +1587,7 @@ pub fn answer(json: &str, mut so_far: impl FnMut(&str) -> bool) -> (String, Resu
 /// The same, and what the model says to itself before.
 fn aloud(json: &str, mut so_far: impl FnMut(&str, &str) -> bool) -> (String, Result<(), String>) {
     let (mut rest, mut inner, mut text, mut done, mut failed, mut full) = (Vec::<u8>::new(), String::new(), String::new(), false, None, false);
-    let r = web::post_here(PORT, "/api/chat", json, |b| {
+    let r = web::post_here(port(), "/api/chat", json, |b| {
         rest.extend_from_slice(b);
         while let Some(n) = rest.iter().position(|c| *c == b'\n') {
             let line: Vec<u8> = rest.drain(..=n).collect();
@@ -1579,8 +1612,8 @@ fn aloud(json: &str, mut so_far: impl FnMut(&str, &str) -> bool) -> (String, Res
     }
     let end = match (r, failed) {
         (_, Some(e)) => Err(e),
-        (Err(e), _) if web::refused(&e) => Err(tr("Ollama is not running").into()),
-        (Err(e), _) if web::missing(&e) => Err(tr("Ollama does not have the model").into()),
+        (Err(e), _) if web::refused(&e) => Err(asleep()),
+        (Err(e), _) if web::missing(&e) => Err(brainless()),
         (Err(e), _) => Err(e.message()),
         // Nobody should take half of it for all of it.
         (Ok(()), _) if done && full && !shown(&text).is_empty() => Err(tr("That was too long for one answer. Say “go on” for the rest.").into()),
