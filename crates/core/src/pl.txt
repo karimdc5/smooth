@@ -904,3 +904,4 @@ Showing now = Teraz widoczna
 Tab = Karta
 Show him where = Pokaż mu gdzie
 Say “in the bakery tab”, or drag the target onto any window or tab. = Powiedz „w karcie piekarni” albo przeciągnij celownik na dowolne okno lub kartę.
+Reading this first = Najpierw to czytam

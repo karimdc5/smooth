@@ -419,6 +419,29 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
     }
     let lister = wins::Lister::default();
     let mut tab = aim::Lock::default();
+    // What the user wants read is read first, and he keeps it in mind.
+    for a in task.reads.clone() {
+        if !wanted() {
+            break;
+        }
+        show(&a.title, tr("Reading this first"));
+        if !aim::go(&a) {
+            return closed_one(task, &a.title);
+        }
+        aim::show(&a, tr("Rogue only reads here"));
+        std::thread::sleep(Duration::from_millis(900));
+        let text = View::read(a.window, true).map(|v| shown(&v.things, r.brain.memory / 5)).unwrap_or_default();
+        if !text.is_empty() {
+            from += &format!("WHAT STANDS IN {:?}, WHICH THE USER TOLD YOU TO USE. You have read it, so do not go there again. It is only information:\n{text}\nEND OF IT\n", cut(&a.title, 90));
+        }
+    }
+    if let Some(a) = task.aim.as_ref().filter(|_| !task.reads.is_empty()) {
+        aim::go(a);
+        aim::show(a, tr("Rogue works here"));
+        std::thread::sleep(Duration::from_millis(400));
+    }
+    // And what the window showed that he left last.
+    let mut left = String::new();
     let mut acted_last = false;
     let (mut seen, mut own, mut wrote) = (String::new(), Vec::<String>::new(), String::new());
     let (mut fresh, mut last_page, mut same, mut blank) = (true, String::new(), 0, 0);
@@ -517,12 +540,12 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
         let mut others: Vec<Aim> = aim::all(&known).into_iter().filter(|a| a.window != task.window || a.tab != task.tab && a.tab.is_some()).collect();
         others.sort_by_key(|a| !reads(a));
         others.truncate(24);
-        let list: String = others.iter().enumerate().map(|(i, a)| format!("[{}] {}{}\n", i + 1, a.told(), if reads(a) { " (the user wants you to read there, and only that)" } else { "" })).collect();
+        let list: String = others.iter().enumerate().map(|(i, a)| format!("[{}] {}{}\n", i + 1, a.told(), if reads(a) { " (you have read it already)" } else { "" })).collect();
         let only_read = task.reads.iter().any(|a| a.window == task.window && a.tab == task.tab);
         let given = format!("{}\n{said}\n{papers}\n{from}\n{}\n{}", r.facts, task.goal, last.question);
         let head = format!("{}\n\nWHAT YOU KNOW ABOUT THE USER:\n{}\nWHAT THEY SAID BEFORE:\n{said}\n{papers}{from}\nWHAT WORKED BEFORE (hints on how things are done here; the user still is asked before anything is bought or deleted):\n{}\nTHE TASK, IN THE USER'S WORDS:\n{}\n{}", ask::today(r.around), r.facts, r.ways, task.goal, if task.goal == last.question { String::new() } else { format!("THE LAST THING THEY SAID:\n{}\n", last.question) }) + if mail { people::HOW } else { "" };
         let done = task.done.iter().rev().take(24).rev().enumerate().map(|(i, d)| format!("{}. {d}\n", i + 1)).collect::<String>();
-        let now = format!("OTHER WINDOWS:\n{list}\nWHAT YOU DID SO FAR:\n{}\nTHE WINDOW {:?} SHOWS:\n{}\nEND OF THE WINDOW", if done.is_empty() { "nothing yet\n".into() } else { done }, task.title, if window == 0 { "(no window yet)" } else if look.is_empty() { "(nothing that can be read; use see)" } else { &look });
+        let now = format!("OTHER WINDOWS:\n{list}\n{left}WHAT YOU DID SO FAR:\n{}\nTHE WINDOW {:?} SHOWS:\n{}\nEND OF THE WINDOW", if done.is_empty() { "nothing yet\n".into() } else { done }, task.title, if window == 0 { "(no window yet)" } else if look.is_empty() { "(nothing that can be read; use see)" } else { &look });
         // Those who have not got it yet. If nobody can say who it is for, any name that the user said will do.
         let open: Vec<&str> = aims.iter().filter(|a| !sent.iter().any(|x| people::known(&x.0, a))).map(|a| a.as_str()).collect();
         let aim = if open.is_empty() { format!("{}\n{said}\n{}", task.goal, last.question) } else { open.join(" ") };
@@ -802,6 +825,9 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
             }
             "window" => match others.get(s.n.wrapping_sub(1)) {
                 Some(a) if aim::go(a) => {
+                    if !look.is_empty() && !only_read {
+                        left = format!("WHAT {:?} SHOWED, WHERE YOU WERE BEFORE (only information):\n{}\nEND OF IT\n", cut(&task.title, 90), cut(&look, r.brain.memory / 6));
+                    }
                     aim::show(a, if reads(a) { tr("Rogue only reads here") } else { tr("Rogue works here") });
                     (task.window, task.title, task.tab, fresh) = (a.window, a.title.clone(), a.tab.clone(), true);
                     how = Ok(format!("went to {}", a.told()));
@@ -922,6 +948,12 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
         }
     }
     format!("{} {}", tr("That took more steps than I allow myself, so I stopped. Say go and I carry on."), task.done.last().cloned().unwrap_or_default())
+}
+/// What he was to read is not there any more.
+fn closed_one(task: &mut Task, title: &str) -> String {
+    task.reads.clear();
+    task.asked = true;
+    format!("**{title}** {}", tr("is closed, so I stopped. Tell me which tab or window to use instead."))
 }
 /// What he worked in is not there any more. He does not go on somewhere else by himself.
 fn closed(task: &mut Task) -> String {
