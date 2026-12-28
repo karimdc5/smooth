@@ -90,14 +90,14 @@ pub fn onward(q: &str) -> bool {
 const MEANT: &str = "\
 You find out whether the last message tells the assistant to work the user's computer with mouse and keyboard, right now: to click, type, scroll, go through pages or apps, or fill something in, on the user's screen. You do not answer it. Reply with JSON only.
 wants: in a few English words, what the last message asks for.
-hands: true only if they want the assistant itself to do it on their screen. 'Control my pc and ...', 'take over', 'apply for me', 'fill this out', 'go to that site and find ...', 'open Notepad and write ...', 'click ... for me' are true. People type fast, so read typos and slang as what they mean.
-hands is false for a single simple thing: opening an app and nothing else, music, volume, a timer, a reminder, a to-do, the calendar. It is false for finding or reading a file of theirs, for looking something up, for questions about how something is done, for text they want to have written in the chat, for advice, for stories, and for what is only talked about.";
+hands: true only if they want the assistant itself to do it on their screen. 'Control my pc and ...', 'take over', 'apply for me', 'fill this out', 'go to that site and find ...', 'open Notepad and write ...', 'click ... for me', 'send Ana a message on Discord', 'dm Ana that ...' are true. People type fast, so read typos and slang as what they mean.
+hands is false for a single simple thing: opening an app and nothing else, music, volume, a timer, a reminder, a to-do, the calendar. It is false for finding or reading a file of theirs, for looking something up, for questions about how something is done, for text they want to have written in the chat, such as 'write a message I can send to Ana', for advice, for stories, and for what is only talked about.";
 fn likely(q: &str) -> bool {
     let low = q.to_lowercase();
     let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
-    const ALL: [&str; 46] = [
+    const ALL: [&str; 61] = [
         "fill", "filling", "apply", "aply", "applying", "application", "form", "signup", "control", "controll", "click", "clik", "press", "type", "scroll", "screen", "browser", "firefox", "chrome", "tab", "tabs", "window", "website", "site", "page", "notepad", "takeover", "mouse", "keyboard", "cursor", "pc", "computer", "go",
-        "open", "log", "sign", "navigate", "select", "wypełnij", "formularz", "aplikuj", "kliknij", "wpisz", "ekran", "komputer", "otwórz",
+        "open", "log", "sign", "navigate", "select", "message", "messages", "msg", "dm", "send", "reply", "discord", "whatsapp", "telegram", "slack", "messenger", "instagram", "wyślij", "wiadomość", "odpisz", "wypełnij", "formularz", "aplikuj", "kliknij", "wpisz", "ekran", "komputer", "otwórz",
     ];
     words.len() <= 120 && words.iter().any(|w| ALL.contains(w)) || ["sign me up", "take over", "do it for me", "do this for me"].iter().any(|p| low.contains(p))
 }
@@ -260,7 +260,7 @@ mod tests {
     fn told_to_use_his_hands() {
         let brain = ask::tests::real();
         for (q, want) in [
-            ("im applying for a bakery please apply for me its on my screen", true), ("fill this out for me", true), ("control my pc and find me a cheap desk lamp on that shop site", true), ("open notepad and write a short poem in it", true), ("yo go to the settings page and click dark mode", true), ("take over and finish this", true),
+            ("im applying for a bakery please apply for me its on my screen", true), ("fill this out for me", true), ("control my pc and find me a cheap desk lamp on that shop site", true), ("open notepad and write a short poem in it", true), ("send robin a message on discord saying hi", true), ("use discord to message robin that im late", true), ("can u dm robin on discord and ask if hes coming", true), ("write me a message i can send to my boss", false), ("how do i send a voice message on discord", false), ("is discord down right now", false), ("yo go to the settings page and click dark mode", true), ("take over and finish this", true),
             ("how do i apply for a passport", false), ("write me a cover letter for my application", false), ("open spotify", false), ("go on", false), ("what form of government is that", false), ("open my resume", false), ("how do i control my pc from my phone", false), ("set a timer for 5 min", false), ("whats a good pc for games", false), ("write me a python script that clicks a button", false),
         ] {
             let got = meant(&[ask::tests::turn(q, "")], &brain, || true);

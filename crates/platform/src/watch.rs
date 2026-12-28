@@ -284,4 +284,77 @@ mod tests {
         // Windows put it elsewhere, such as at the edge of a screen.
         assert_eq!(moves(&[(0, 0, 360, Who::Nobody)]).why(10, true), None);
     }
+    fn sees_every_pixel() {
+        let _ = unsafe { windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    }
+    /// Touches nothing: tells for 20 seconds who moves the pointer, and when he would have stopped.
+    #[test]
+    #[ignore]
+    fn who_moves_it() {
+        sees_every_pixel();
+        let since = Instant::now();
+        while since.elapsed() < Duration::from_secs(20) {
+            let _w = begin(Default::default());
+            track().armed = true;
+            while look().is_none() && since.elapsed() < Duration::from_secs(20) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            println!("{:.2} s: {:?}, hooks {}", since.elapsed().as_secs_f32(), look(), HOOKED.load(SeqCst));
+        }
+    }
+    /// Moves the real pointer. `VOID`: "x,y>x,y", a way that crosses a place where there is no screen.
+    #[test]
+    #[ignore]
+    fn the_real_pointer() {
+        sees_every_pixel();
+        let home = pointer().unwrap();
+        let elsewhere = |x: i32, y: i32| unsafe { SetCursorPos(x, y).unwrap() };
+        let stop = Arc::new(AtomicBool::new(false));
+        // Another program that puts it elsewhere, without a movement. That does not stop him.
+        let w = begin(stop.clone());
+        take().unwrap();
+        put(POINT { x: 400, y: 400 }).unwrap();
+        MOUSE.store(0, SeqCst);
+        PROGRAM.store(0, SeqCst);
+        elsewhere(900, 700);
+        std::thread::sleep(Duration::from_millis(80));
+        println!("put elsewhere: {:?}, event from mouse {}, from program {}", look(), MOUSE.load(SeqCst) != 0, PROGRAM.load(SeqCst) != 0);
+        drop(w);
+        for v in std::env::var("VOID").unwrap_or_default().split(' ').filter(|v| !v.is_empty()) {
+            let n: Vec<i32> = v.split([',', '>']).map(|n| n.parse().unwrap()).collect();
+            let _w = begin(stop.clone());
+            take().unwrap();
+            put(POINT { x: n[0], y: n[1] }).unwrap();
+            let (mut worst, mut old) = (0, false);
+            for i in 1..=28 {
+                let t = i as f32 / 28.0;
+                let t = t * t * (3.0 - 2.0 * t);
+                let p = POINT { x: n[0] + ((n[2] - n[0]) as f32 * t) as i32, y: n[1] + ((n[3] - n[1]) as f32 * t) as i32 };
+                put(p).unwrap();
+                std::thread::sleep(Duration::from_millis(9));
+                let q = pointer().unwrap();
+                worst = worst.max((p.x - q.x).abs() + (p.y - q.y).abs());
+                old |= (p.x - q.x).abs() + (p.y - q.y).abs() > FAR;
+            }
+            println!("{v}: off by {worst} at most, before he stopped: {old}, now: {:?}, arrived {:?}", look(), put(POINT { x: n[2], y: n[3] }));
+        }
+        // A movement sent by a program, as one for remote control does.
+        let _w = begin(stop.clone());
+        take().unwrap();
+        stop.store(false, SeqCst);
+        let since = Instant::now();
+        let mut at = None;
+        for _ in 0..40 {
+            let mut i = crate::hands::mouse(MOUSEEVENTF_MOVE);
+            (i.Anonymous.mi.dx, i.Anonymous.mi.dy, i.Anonymous.mi.dwExtraInfo) = (12, 0, 0);
+            unsafe { SendInput(&[i], size_of::<INPUT>() as i32) };
+            std::thread::sleep(Duration::from_millis(8));
+            if stop.load(SeqCst) {
+                at = Some(since.elapsed());
+                break;
+            }
+        }
+        println!("moved by a program: {:?} after {at:?}", look());
+        elsewhere(home.x, home.y);
+    }
 }
