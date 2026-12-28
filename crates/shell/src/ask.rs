@@ -1,5 +1,6 @@
 //! A conversation with the model that runs on this computer, answered by Ollama.
 //! Nothing is asked of it until the user does, so the model is only in memory around a question.
+use crate::aim::{self, Aim};
 use crate::deeds::{self, Back, Deed, Done};
 use crate::folders;
 use crate::hands::{self, Hands};
@@ -375,6 +376,8 @@ pub struct Chat {
     /// The form he fills in, and the page about that.
     pub hands: Hands,
     pub about_hands: bool,
+    /// The list of windows and tabs to choose from, once it is known.
+    pub aims: Option<Vec<Aim>>,
     /// How to take back what was done for the user: with which question, and which of its deeds. Only until the
     /// conversation is left.
     pub undo: Vec<(usize, usize, Back)>,
@@ -587,12 +590,23 @@ impl Chat {
         let h = std::mem::take(&mut self.hands);
         let q = self.turns.last().map(|t| t.question.clone()).unwrap_or_default();
         // An answer to what he asked, or "go", goes on with what he was at.
-        let task = match (h.armed, h.task) {
-            (Some((window, title)), _) => Some(Task { goal: q, window, title, ..Default::default() }),
+        let pin = h.pin.clone();
+        let at = |t: Task, a: &Aim| Task { window: a.window, title: a.title.clone(), tab: a.tab.clone(), aim: Some(a.clone()), asked: false, ..t };
+        // One of those that he was not sure about, or another one than he took.
+        let chosen = pin.clone().filter(|_| h.armed).or_else(|| aim::among(&q, &h.which));
+        let mut off = None;
+        let task = match (chosen, h.task) {
+            (Some(a), Some(t)) if t.asked || h.instead => Some(at(t, &a)),
+            (Some(a), _) => Some(at(Task { goal: q, reads: h.reads.clone(), ..Default::default() }, &a)),
+            (_, Some(t)) if t.aim.is_some() && aim::wrong(&q) => {
+                off = t.aim.clone();
+                Some(Task { asked: false, done: vec![], ..t })
+            }
             (_, Some(t)) if t.asked || hands::onward(&q) => Some(Task { asked: false, done: [t.done.clone(), vec![format!("The user said: {q}")]].concat(), ..t }),
             _ => None,
         };
-        self.turn = ask(link, &self.turns, around, &self.talks, self.secret, task.filter(|_| !self.talks.no_hands));
+        self.hands.pin = pin.clone();
+        self.turn = ask(link, &self.turns, around, &self.talks, self.secret, task.filter(|_| !self.talks.no_hands), pin, off);
         (self.busy, self.unread, self.copied, self.copied_code, self.doing) = (true, false, None, None, Doing::Thinking);
     }
     /// Write a question anew, with what went along with it.
@@ -691,7 +705,7 @@ pub fn stop() -> u64 {
 }
 
 /// Returns the number the answers will carry.
-fn ask(link: &Link, turns: &[Turn], around: Around, talks: &Talks, secret: bool, task: Option<Task>) -> u64 {
+fn ask(link: &Link, turns: &[Turn], around: Around, talks: &Talks, secret: bool, task: Option<Task>, pin: Option<Aim>, off: Option<Aim>) -> u64 {
     let turn = stop();
     let (mode, mut facts, style, system) = (talks.mode, talks.facts.clone(), talks.style.clone(), system(talks));
     let reach = folders::Reach { on: !talks.no_files, spared: talks.spared.clone() };
@@ -718,10 +732,47 @@ fn ask(link: &Link, turns: &[Turn], around: Around, talks: &Talks, secret: bool,
             };
         }
         // Mostly he is simply told to.
-        let task = task.or_else(|| (may && hands::meant(&turns, &brain, wanted)).then(|| {
-            let (window, title) = around.front.clone().unwrap_or_default();
-            Task { goal: turns[turns.len() - 1].question.clone(), window, title, ..Default::default() }
-        }));
+        let q = turns.last().map(|t| t.question.clone()).unwrap_or_default();
+        let told = task.is_some() && off.is_none();
+        let mut task = task.or_else(|| (may && hands::meant(&turns, &brain, wanted)).then(|| Task { goal: q.clone(), ..Default::default() }));
+        if let Some(t) = task.as_mut().filter(|t| !told || t.window == 0) {
+            let all = aim::all(&pilot::OURS.lock().unwrap_or_else(|e| e.into_inner()).clone());
+            let front = around.front.as_ref().map_or(0, |f| f.0);
+            let mut found = aim::find(&q, &all, front, pin.as_ref(), off.as_ref());
+            if let aim::Found::None(_) = found {
+                let mut few = aim::guess(&q, &all, &brain, wanted);
+                few.retain(|a| off.as_ref().is_none_or(|o| !o.same(a)));
+                found = match few.len() {
+                    1 => aim::Found::Here(few.pop(), vec![]),
+                    0 => found,
+                    _ => aim::Found::Which(few),
+                };
+            }
+            let few = match found {
+                aim::Found::Here(a, reads) => {
+                    if let Some(a) = a {
+                        // A message goes to an app that may not be open yet. Then the window in front is not where he works.
+                        let astray = pin.is_none() && off.is_none() && a.window == front && crate::people::messaging(&q) && !aim::calls(&q, &a);
+                        (t.window, t.title, t.tab) = (a.window, a.title.clone(), a.tab.clone());
+                        t.aim = Some(a).filter(|_| !astray);
+                    }
+                    if !reads.is_empty() || off.is_none() {
+                        t.reads = reads;
+                    }
+                    None
+                }
+                aim::Found::Which(few) => Some((tr("Which one do you mean?").to_string(), few)),
+                aim::Found::None(what) => Some((format!("{} **{what}**. {}", tr("I see nothing open that is called"), tr("Is it one of these?")), all.iter().filter(|a| a.on).take(5).cloned().collect())),
+            };
+            if let Some((text, few)) = few {
+                if wanted() {
+                    t.asked = true;
+                    link.send(Msg::Pilot(turn, pilot::Sign::Which(few, t.clone())));
+                    link.send(Msg::Answer(Answer { turn, text, by: brain.title().into(), end: Some(Ok(())), ..Default::default() }));
+                }
+                return;
+            }
+        }
         if let Some(task) = task {
             let facts: String = facts.iter().map(|f| format!("- {}\n", f.text)).collect();
             let run = pilot::Run { link: &link, turn, turns: &turns, around: &around, reach: &reach, facts: &facts, ways: &ways, ask_first, mouse, brain: &brain };

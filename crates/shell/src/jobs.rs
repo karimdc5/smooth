@@ -74,6 +74,9 @@ pub enum Msg {
     Library(crate::folders::Stand),
     /// What he does on the screen, for which question.
     Pilot(u64, crate::pilot::Sign),
+    /// The windows and tabs there are, and the one that the target was dropped on.
+    Aims(Vec<crate::aim::Aim>),
+    Aimed(crate::aim::Aim),
     /// How something is done, for the next time.
     Way(String),
     /// Files the user chose for the chat.

@@ -402,6 +402,10 @@ impl App {
                     self.squeeze(n, slot, true);
                 }
                 self.feel(n, slot, place, Some((x, y)));
+                if button == Button::Left && matches!(spot.act, Act::Aims(true)) {
+                    // A click opens the list. Held and moved, it is a target for any window.
+                    self.targets();
+                }
                 Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: spot.drag.clone(), take: spot.take }
             }
         };
@@ -673,7 +677,7 @@ impl App {
             }),
             What::Widget(Island::LocalAi) if !self.st.chat.lowered => Some(match &self.st.chat {
                 k if k.core.is_some() => Field::Fact,
-                k if k.shelf => Field::Shelf,
+                k if k.shelf || k.aims.is_some() => Field::Shelf,
                 _ => Field::Ask,
             }),
             _ => None,

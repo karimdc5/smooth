@@ -212,6 +212,16 @@ pub fn monitors() -> Vec<Monitor> {
     v.sort_by_key(|m| (!m.primary, m.x, m.y));
     v
 }
+/// The left button of the mouse is down.
+pub fn holding() -> bool {
+    unsafe {
+        let left = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+        GetAsyncKeyState(left.0 as i32) < 0
+    }
+}
+pub fn escaped() -> bool {
+    unsafe { GetAsyncKeyState(VK_ESCAPE.0 as i32) < 0 }
+}
 pub fn cursor() -> (i32, i32) {
     let mut p = POINT::default();
     unsafe {
@@ -250,7 +260,8 @@ pub fn reveal(path: &str) {
 /// Ask Windows for the right to bring a window forward. It is granted to whoever sent the last input.
 pub fn earn_foreground() {
     unsafe {
-        SendInput(&[INPUT { r#type: INPUT_MOUSE, ..Default::default() }], size_of::<INPUT>() as i32);
+        // Marked as ours, or it would pass for a program that moves the mouse.
+        SendInput(&[INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwExtraInfo: crate::keys::OURS, ..Default::default() } } }], size_of::<INPUT>() as i32);
     }
 }
 

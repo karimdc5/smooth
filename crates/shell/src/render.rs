@@ -118,7 +118,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Start
         }
         "code" => What::Code,
-        "ask" | "ask-busy" | "ask-answer" | "ask-long" | "ask-turns" | "ask-failed" | "ask-lowered" | "ask-rich" | "ask-files" | "ask-tray" | "ask-brainless" | "ask-loading" | "ask-shelf" | "ask-facts" | "ask-facts-none" | "ask-style" | "ask-style-none" | "ask-folders" | "ask-folders-none" | "ask-hands" | "ask-hands-own" | "ask-hands-armed" | "ask-hands-done" | "ask-hands-about" | "ask-from-files" | "ask-soul" | "ask-soul-changed" | "ask-noted" | "ask-did" | "ask-picked" | "ask-swap" => {
+        "ask" | "ask-busy" | "ask-answer" | "ask-long" | "ask-turns" | "ask-failed" | "ask-lowered" | "ask-rich" | "ask-files" | "ask-tray" | "ask-brainless" | "ask-loading" | "ask-shelf" | "ask-facts" | "ask-facts-none" | "ask-style" | "ask-style-none" | "ask-folders" | "ask-folders-none" | "ask-hands" | "ask-hands-own" | "ask-hands-armed" | "ask-hands-found" | "ask-hands-which" | "ask-aims" | "ask-hands-done" | "ask-hands-about" | "ask-from-files" | "ask-soul" | "ask-soul-changed" | "ask-noted" | "ask-did" | "ask-picked" | "ask-swap" => {
             let blue = "Air scatters blue light more strongly than red, so blue reaches your eyes from every direction.";
             use crate::ask::Turn;
             use smooth_core::talks::{Kind, Paper};
@@ -181,14 +181,23 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     st.chat.talks.pick_up(f, None);
                 }
             }
-            if name.starts_with("ask-hands") {
+            if name.starts_with("ask-hands") || name == "ask-aims" {
                 let k = &mut st.chat;
                 let title = "Bluebird Bakery Hiring — Firefox".to_string();
                 k.hands = crate::hands::Hands { busy: true, title: title.clone(), line: "Typing your name".into(), ..Default::default() };
                 match name {
                     "ask-hands-own" => k.hands.ask = Some(("Press “Send message”?".into(), "I have worked with customers for five years, first behind the counter of a cafe and then in a bookshop, and I would like to do that among bread. I can start right away and Sundays are fine with me.".into())),
                     "ask-hands-done" => k.hands.ask = Some(("Press “Delete”?".into(), String::new())),
-                    "ask-hands-armed" => k.hands = crate::hands::Hands { armed: Some((1, title)), ..Default::default() },
+                    "ask-hands-armed" | "ask-hands-found" | "ask-hands-which" | "ask-aims" => {
+                        // Other numbers than the windows of the picture have.
+                        let all: Vec<_> = crate::aim::made_up().into_iter().map(|a| crate::aim::Aim { window: a.window + 900, ..a }).collect();
+                        match name {
+                            "ask-hands-armed" => k.hands = crate::hands::Hands { armed: true, pin: Some(all[3].clone()), reads: vec![all[2].clone()], ..Default::default() },
+                            "ask-hands-found" => (k.hands.pin, k.hands.line) = (Some(all[3].clone()), "Typing your name".into()),
+                            "ask-hands-which" => k.hands = crate::hands::Hands { which: vec![all[4].clone(), all[6].clone()], ..Default::default() },
+                            _ => (k.hands, k.aims) = (Default::default(), Some(all)),
+                        }
+                    }
                     "ask-hands-about" => (k.about_hands, k.hands) = (true, Default::default()),
                     _ => {}
                 }

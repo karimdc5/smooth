@@ -92,7 +92,7 @@ const SHEETS: [Sheet; 9] = [
         rogue: true,
         cards: &[
             new(g::CAMERA, "Look at my screen", "", "He sees what you see, so you can ask about it."),
-            new(g::WINDOW, "Do something in this window", "", "Such as filling in a form with what you told him."),
+            new(g::TARGET, "Show him where", "", "Say “in the bakery tab”, or drag the target onto any window or tab."),
             new(g::ACCESS, "Mouse and keyboard", "", "Say “control my pc and …” and he clicks, types and opens what he needs."),
             new(g::STOP, "Stop him at once", "Esc", "Press Esc or just move the mouse, and he lets go."),
             new(g::INFO, "He asks first", "", "Before he buys, deletes, downloads, installs or closes something."),
