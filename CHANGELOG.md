@@ -3,6 +3,24 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 2026.12.1
+
+The first version of this Smooth, with Rogue, that comes to you by itself.
+
+### New
+
+- A tutorial shows everything Smooth can do, on ten short pages. It opens once after this update. You can skip it, and open it again under
+  Settings → General.
+- New versions like this one tell you on the bar when they are here. Nothing is installed until you click Update now.
+
+### Better
+
+- The logo is set in tinted glass, and takes the colour of your accent.
+
+### Fixed
+
+- The old version also comes back when the file of a new one was taken away while it started.
+
 ## 0.5.0
 
 ### New
