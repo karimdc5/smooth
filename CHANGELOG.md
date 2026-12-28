@@ -14,10 +14,25 @@ those who use Smooth: what they will notice, in plain words.
 ### New
 
 - From this version on, Smooth notices by itself that its code was changed. It never replaces such a copy, and has a message for your Claude instead.
+- Add apps: right-click the bar to see every app on this PC, the well-known ones first. One click puts it on the bar, another takes it off. What is
+  missing you drop there or choose yourself: a program, a folder or a website, with a name of your own.
+- Every app next to the tray icons can now stay there for good, also when it is closed or force quit. A click opens it again. Right-click an app on the
+  bar and choose "Keep next to the tray icons".
+- Rogue works in the window or tab you mean. Say "in the bakery tab", choose it from a list, or drag the target from his chat onto it. A frame shows
+  where he is.
+- Search in Start finds files on every drive, by name, kind or day, even with a typing mistake. The list of names stays on this computer.
 - Skip this version is next to Later and Update now. You hear nothing more until there is a newer one, and Settings → About still has it.
+
+### Better
+
+- Rogue checks whom a message goes to, and asks when a name fits more than one person or nobody. He sends it once.
+- When Rogue stops, he says why: Esc, the mouse, or another program that moved the pointer.
+- The list of tray icons shows the real logo of each app. A small light on it says that something is going on there, such as a call.
 
 ### Fixed
 
+- Rogue no longer takes it for your hand when the pointer jumps at the edge between two screens, or when the mouse trembles a little.
+- The last row in the list of what is on the bar was covered when you scrolled down.
 - If a setting has one entry this version does not know, only that entry is left out, and not the whole order of your bar.
 
 ## 2026.12.1
