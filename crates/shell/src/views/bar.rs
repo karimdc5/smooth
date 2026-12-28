@@ -255,12 +255,35 @@ fn kept_icon(ui: &mut Ui, id: &str, r: Rect) {
     let tint = here::by_id(id).map_or(gem::CLEAR, |k| k.tint);
     let key = ui.st.cfg.bar.icons.get(id).map_or(id, |k| k.as_str()).to_string();
     gem::set(ui, q, gem::APP, tint, |ui, r| ui.picture(&IconRef::App(key), r));
+    open(ui, id, r);
 }
 fn running_icon(ui: &mut Ui, i: usize, r: Rect) {
     let q = r.center(32.0, 32.0);
     super::quick::tray_spot(ui, i, q);
-    let tint = here::of_tray(&ui.st.tray[i].pin_key).map_or(gem::CLEAR, |k| k.tint);
-    gem::set(ui, q, gem::TRAY, tint, |ui, r| ui.picture(&IconRef::File(format!("tray:{i}")), r));
+    gem::running(ui, i, q);
+    if let Some(id) = ui.st.behind(&ui.st.tray[i]) {
+        open(ui, &id, r);
+    }
+}
+/// A tile stays as it is when its app opens a window, but for the mark below it.
+#[test]
+fn an_open_app_is_told_by_its_mark() {
+    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
+    let mut st = State::new(Default::default(), look);
+    assert!(!has_window(&st, "Notes"));
+    st.tasks.push(smooth_core::tasks::Task { id: "Notes".into(), windows: vec![], pinned: true });
+    assert!(!has_window(&st, "Notes"), "only pinned");
+    st.tasks[0].windows.push(7);
+    assert!(has_window(&st, "Notes") && !has_window(&st, "Paint"));
+}
+fn has_window(st: &State, id: &str) -> bool {
+    st.tasks.iter().any(|t| t.id == id && !t.windows.is_empty())
+}
+/// The same small mark as below the apps, when it has a window.
+fn open(ui: &mut Ui, id: &str, r: Rect) {
+    if has_window(ui.st, id) {
+        ui.p.fill(rect(r.cx() - 2.0, r.bottom() - 5.0, 4.0, 3.0), 1.5, ui.c.dim);
+    }
 }
 
 fn tray(f: &mut Flow, st: &State, ctx: Ctx) {

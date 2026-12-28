@@ -151,10 +151,7 @@ fn group(ui: &mut Ui, r: Rect, tray: bool) {
         };
         match s {
             _ if !tray => app_of(ui, s, q.center(27.0, 27.0)),
-            Seat::Icon(i) => {
-                let tint = crate::here::of_tray(&st.tray[*i].pin_key).map_or(gem::CLEAR, |k| k.tint);
-                gem::set(ui, q, gem::TRAY, tint, |ui, r| ui.picture(&IconRef::File(format!("tray:{i}")), r));
-            }
+            Seat::Icon(i) => gem::running(ui, *i, q),
             Seat::App(id) => {
                 let tint = crate::here::by_id(id).map_or(gem::CLEAR, |k| k.tint);
                 gem::set(ui, q, gem::APP, tint, |ui, r| picture(ui, id, r));
@@ -261,19 +258,14 @@ fn icon(ui: &mut Ui, i: usize, r: Rect) {
     tile(ui, r, &name, on, act, Act::None, |ui, r| logo(ui, i, r));
 }
 /// The real logo of the app a tray icon belongs to, so that one finds it whatever the app has put on that icon at the
-/// moment. If there is something on it, such as a call or a message, a small light has its colour.
+/// moment.
 fn logo(ui: &mut Ui, i: usize, r: Rect) {
     let st = ui.st;
     let Some(b) = st.behind(&st.tray[i]).and_then(|k| st.icon(&k)) else {
         // They are made for the bar, and get rough when they are large.
         return ui.picture(&IconRef::File(format!("tray:{i}")), r.center(24.0, 24.0));
     };
-    ui.p.image_fit(&b, r, 1.0);
-    if let Some(s) = st.tray[i].image.as_ref().and_then(|p| smooth_core::color::signal(&b.bgra, &p.bgra)) {
-        let (x, y) = (r.right() - 4.0, r.bottom() - 4.0);
-        ui.p.circle(x, y, 7.0, ui.c.solid);
-        ui.p.circle(x, y, 5.0, smooth_core::color::vivid(s));
-    }
+    gem::logo(ui, i, &b, r);
 }
 fn tile(ui: &mut Ui, r: Rect, name: &str, on: bool, act: Act, alt: Act, picture: impl FnOnce(&mut Ui, Rect)) {
     let c = ui.c;

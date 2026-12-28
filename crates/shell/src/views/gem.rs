@@ -3,7 +3,9 @@
 //!
 //! `pane` goes below what is in the glass and `shine` over it. Both are part of the painted page: nothing is
 //! blurred or animated here, so they cost nothing between two paintings.
+use crate::state::IconRef;
 use crate::ui::Ui;
+use smooth_compose::Bitmap;
 use smooth_compose::painter::{Outline, Paint, Painter};
 use smooth_core::color::{rgb, Color};
 use smooth_core::{rect, Rect};
@@ -52,6 +54,8 @@ pub fn pane(p: &mut Painter, r: Rect, corner: f32, tint: Color, dark: bool) {
     for (d, a) in [(1.6, 0.10), (0.8, 0.16)] {
         p.draw(&shape(r.offset(0.0, d), corner), Paint::Flat(Color::BLACK.alpha(if dark { a } else { a * 0.6 })));
     }
+    // What is behind the bar would make some tiles darker than others.
+    p.draw(&all, Paint::Flat(if dark { rgb(0x2b2530).alpha(0.62) } else { rgb(0xeef0f5).alpha(0.45) }));
     let light = tint.mix(Color::WHITE, 0.4);
     let deep = tint.mix(Color::BLACK, if dark { 0.3 } else { 0.05 });
     p.draw(&all, Paint::Linear(&[(0.0, light.alpha(0.36)), (0.5, deep.alpha(0.40)), (1.0, tint.alpha(0.50))], (r.x, r.y), (r.x, r.bottom())));
@@ -132,6 +136,27 @@ pub fn pill(p: &mut Painter, r: Rect, dark: bool) {
     rim(p, r, corner);
 }
 
+/// What a program shows next to the clock, set in a tile: the logo of its app, so that it looks the same whether it is
+/// running or not. Their own icons are often plain white, and then the glass is all one sees of them.
+pub fn running(ui: &mut Ui, i: usize, r: Rect) {
+    let st = ui.st;
+    let app = st.behind(&st.tray[i]);
+    let tint = app.as_deref().and_then(crate::here::by_id).map_or(CLEAR, |k| k.tint);
+    match app.and_then(|k| st.icon(&k)) {
+        Some(b) => set(ui, r, APP, tint, |ui, r| logo(ui, i, &b, r)),
+        None => set(ui, r, TRAY, tint, |ui, r| ui.picture(&IconRef::File(format!("tray:{i}")), r)),
+    }
+}
+/// The logo of the app behind a tray icon. If there is something on that icon at the moment, such as a call or a
+/// message, a small light has its colour.
+pub fn logo(ui: &mut Ui, i: usize, b: &Bitmap, r: Rect) {
+    ui.p.image_fit(b, r, 1.0);
+    if let Some(s) = ui.st.tray[i].image.as_ref().and_then(|p| smooth_core::color::signal(&b.bgra, &p.bgra)) {
+        let (x, y, size) = (r.right() - r.w * 0.1, r.bottom() - r.h * 0.1, 1.2 + r.h * 0.145);
+        ui.p.circle(x, y, size, ui.c.solid);
+        ui.p.circle(x, y, size * 0.72, smooth_core::color::vivid(s));
+    }
+}
 /// A picture of that size set in a tile, in the middle of `r`.
 pub fn set(ui: &mut Ui, r: Rect, size: f32, tint: Color, picture: impl FnOnce(&mut Ui, Rect)) {
     let q = r.center(SIDE, SIDE);
