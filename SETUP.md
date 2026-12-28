@@ -44,7 +44,7 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--pass
 ```
 
 The last one is the large one, several GB. A terminal that was open before does not know the new programs: look in
-`%USERPROFILE%\.cargo\bin`, or have Claude Code started anew.
+`%USERPROFILE%\.cargo\bin`, or have the user start Claude Code anew.
 
 ## 3. Build it
 
@@ -67,15 +67,15 @@ the file is gone or cannot be opened, Defender has probably taken it: see the ru
 & "$env:USERPROFILE\smooth\target\release\smooth.exe" --try
 ```
 
-Ask how they like it. Then end it, and install it:
+A short welcome asks for the look. Leave *Start with Windows* off for now. Ask how they like it. Then end it, and install it:
 
 ```powershell
 & "$env:USERPROFILE\smooth\target\release\smooth.exe" --quit
 & "$env:USERPROFILE\smooth\target\release\smooth.exe" --install
 ```
 
-`--install` copies it to their programs, puts it in Start, and starts it. It hides the Windows taskbar while it runs. A short welcome asks for the look, and on its last page the
-user turns on **Start with Windows**. If they closed it already: right-click the bar, *Settings → General*.
+`--install` copies it to their programs, puts it in Start, and starts it. It hides the Windows taskbar while it runs. If they want it there after every
+sign-in, they turn on **Start with Windows** in its settings, under *General*. Have them restart the PC once, to see that it comes back.
 
 Tell them how to get back, before they need it: *Settings → About → Quit* brings the Windows taskbar back at once, and if it ever
 does not, `smooth.exe --restore` does.
@@ -107,8 +107,8 @@ ollama cp NAME-OF-ANOTHER-MODEL rogue
 All are under the Apache 2.0 licence. They are community versions with the refusals taken out, so Rogue is uncensored and says things other assistants
 would not. Tell the user that before they choose.
 
-**Only the models for 12 GB and more were tested with Rogue.** The 9B and the 4B were chosen by their size and by what others report, so tell
-the user that they are the first to try them here.
+**Only the 35B was tested with Rogue, and a close relative of the 12B.** The 9B and the 4B were chosen by their size and by what others report, so
+tell the user that they are the first to try them here.
 
 ### Test the model
 
