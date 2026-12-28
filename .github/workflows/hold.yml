@@ -1,0 +1,17 @@
+name: hold
+# A tag `hold-v…` takes that version out of public offer. It becomes a draft: its file and its tag stay, and `publish.yml` can bring it back.
+on:
+  push:
+    tags: ["hold-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  hold:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release edit "${TAG#hold-}" --repo "$GITHUB_REPOSITORY" --draft=true
