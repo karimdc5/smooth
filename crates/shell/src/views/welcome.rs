@@ -19,7 +19,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
     let next = foot.cut_right(140.0);
     match step {
         0 => {
-            mark(ui, rect(a.x, a.y, 44.0, 44.0));
+            badge(ui, rect(a.x, a.y, 44.0, 44.0));
             a.cut_top(62.0);
             ui.text(&format!("{} {}", tr("This is"), smooth_core::APP), a.cut_top(36.0), 26.0, 600, c.text);
             a.cut_top(6.0);
@@ -86,10 +86,15 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, sub: &str) {
     a.cut_top(18.0);
 }
 /// The mark of the app: four drops around a point.
-pub fn mark(ui: &Ui, r: Rect) {
-    let c = ui.c;
+pub fn mark(ui: &mut Ui, r: Rect) {
+    let ink = super::gem::ink(ui.c.accent, ui.c.dark);
     let (s, gap) = (r.w * 0.46, r.w * 0.08);
-    for (i, col) in [c.accent, c.accent.mix(c.text, 0.55), c.accent.mix(c.text, 0.55), c.accent].into_iter().enumerate() {
-        ui.p.fill(rect(r.x + (i % 2) as f32 * (s + gap), r.y + (i / 2) as f32 * (s + gap), s, s), s * 0.38, col);
+    for (i, a) in [1.0, 0.45, 0.45, 1.0].into_iter().enumerate() {
+        ui.p.fill(rect(r.x + (i % 2) as f32 * (s + gap), r.y + (i / 2) as f32 * (s + gap), s, s), s * 0.38, ink.alpha(a));
     }
+}
+/// The same on a tile of tinted glass, where there is room for it.
+pub fn badge(ui: &mut Ui, r: Rect) {
+    super::gem::tinted(ui.p, r, r.h * 0.40, ui.c.accent);
+    mark(ui, r.center(r.w * 0.5, r.h * 0.5));
 }

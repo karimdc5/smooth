@@ -85,6 +85,22 @@ pub fn shine(p: &mut Painter, r: Rect, corner: f32) {
     p.trace(&shape(r.inset(0.5, 0.5), corner - 0.5), 1.0, Paint::Linear(&edge, (r.x + r.w * 0.3, r.y), (r.x + r.w * 0.7, r.bottom())));
 }
 
+/// Tinted glass for a sign: one soft light from above and an edge as thin as a hair.
+pub fn tinted(p: &mut Painter, r: Rect, corner: f32, tint: Color) {
+    let down = ((r.x, r.y), (r.x, r.bottom()));
+    p.draw(&shape(r, corner), Paint::Linear(&[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.13))], down.0, down.1));
+    let edge = [(0.0, tint.mix(Color::WHITE, 0.3).alpha(0.42)), (1.0, tint.alpha(0.14))];
+    p.trace(&shape(r.inset(0.5, 0.5), corner - 0.5), 1.0, Paint::Linear(&edge, down.0, down.1));
+}
+/// What a sign on it is painted in.
+pub fn ink(tint: Color, dark: bool) -> Color {
+    if dark {
+        tint.mix(Color::WHITE, 0.38)
+    } else {
+        tint.mix(Color::BLACK, 0.35)
+    }
+}
+
 /// A whole panel as one thick sheet of glass: light on its upper part and along the inside of its edge. It goes
 /// below everything, and `rim` over it. The blur behind a panel is not made here.
 pub fn sheet(p: &mut Painter, r: Rect, corner: f32) {
