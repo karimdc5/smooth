@@ -234,6 +234,41 @@ fn claude_undo() -> Result<(), String> {
     write_settings(m)
 }
 
+/// The program itself, where its installer puts it or anywhere on the path.
+fn claude_program() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let found = std::env::split_paths(&path).map(|d| d.join("claude.exe")).filter(|p| !p.to_string_lossy().to_lowercase().contains("windowsapps"));
+    std::iter::once(folder("USERPROFILE", r".local\bin\claude.exe")).chain(found).find(|p| p.is_file())
+}
+/// Asks Claude Code how much is used. It looks that up with the sign-in it has, which we never see, and
+/// no model is asked, so nothing is used up by it. May take some seconds.
+pub fn claude_usage() -> Option<smooth_core::usage::Plan> {
+    // An empty folder, so that there is nothing for it to find.
+    let dir = util::data_dir().join("claude");
+    std::fs::create_dir_all(&dir).ok()?;
+    let mut c = Command::new(claude_program()?);
+    c.args(["-p", "/usage", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "", "--tools", ""]);
+    c.current_dir(dir).env("DISABLE_AUTOUPDATER", "1").env_remove("CLAUDECODE");
+    let mut p = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0).spawn().ok()?;
+    let mut out = p.stdout.take()?;
+    // Read along, or it would wait for room once the pipe is full.
+    let text = std::thread::spawn(move || {
+        let mut b = vec![];
+        let _ = out.read_to_end(&mut b);
+        b
+    });
+    let since = std::time::Instant::now();
+    while !matches!(p.try_wait(), Ok(Some(_))) {
+        if since.elapsed() > Duration::from_secs(30) {
+            let _ = p.kill();
+            let _ = p.wait();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    smooth_core::usage::claude_says(&String::from_utf8_lossy(&text.join().ok()?), util::now(), util::to_local)
+}
+
 /// Windows would look in its own folder first and find the `bash` of its Linux subsystem there.
 fn git_bash() -> Option<PathBuf> {
     let windows = std::env::var("SystemRoot").unwrap_or("C:\\Windows".into()).to_lowercase();
@@ -251,7 +286,9 @@ pub fn claude_line() {
     let mut json = String::new();
     let _ = std::io::stdin().read_to_string(&mut json);
     let plan = smooth_core::usage::claude(&json, util::now());
-    if plan.is_some() {
+    // A session that sits idle repeats old numbers, which must not pass for new ones.
+    let kept = std::fs::read_to_string(crate::jobs::claude_file()).ok().and_then(|t| smooth_core::usage::claude(&t, 0));
+    if plan.as_ref().is_some_and(|p| smooth_core::usage::news(kept.as_ref(), p)) {
         let _ = write_atomic(&crate::jobs::claude_file(), json.as_bytes());
     }
     if let Ok(line) = std::fs::read_to_string(earlier_line()) {

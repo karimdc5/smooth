@@ -180,6 +180,8 @@ pub struct App {
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
+    /// The panel with the limits was just opened.
+    look_closer: bool,
     /// When T3 Code last wrote something.
     agents_at: Option<(u64, std::time::SystemTime)>,
     // The pointer and the keyboard.
@@ -308,6 +310,7 @@ impl App {
             lister: wins::Lister::default(),
             walls: HashMap::new(),
             used_up: HashMap::new(),
+            look_closer: false,
             agents_at: None,
             hover: None,
             pointer: None,
@@ -693,7 +696,10 @@ impl App {
                 }
             }
             Tick::Limits => {
-                jobs::limits(&self.link, &self.st.cfg.ai);
+                // Often enough to be true, seldom enough not to be noticed. Whoever looks closer gets it fresh.
+                let shown = self.st.cfg.bar.order.contains(&Island::Ai);
+                let ask = if std::mem::take(&mut self.look_closer) { Some(30) } else { shown.then_some(290) };
+                jobs::limits(&self.link, &self.st.cfg.ai, ask.filter(|_| self.st.claude_ready));
                 self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
             }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
@@ -1849,7 +1855,10 @@ impl App {
             }
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
-            What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
+            What::Widget(Island::Ai) => {
+                self.look_closer = true;
+                self.after(Tick::Limits, 0)
+            }
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();

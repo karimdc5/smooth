@@ -158,6 +158,81 @@ pub fn claude(json: &str, seen: i64) -> Option<Plan> {
     (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
 }
 
+/// What Claude Code answers to `claude -p "/usage" --output-format json`, which is in words:
+/// `Current session: 22% used · 2h 30m of 5h · resets Jun 15, 6:15pm (Europe/Warsaw)`.
+/// `to_local` turns a moment into seconds of local time, which is what the words are in.
+pub fn claude_says(json: &str, now: i64, to_local: impl Fn(i64) -> i64) -> Option<Plan> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let windows: Vec<_> = v.get("result")?.as_str()?.lines().filter_map(|l| said(l.trim(), now, &to_local)).collect();
+    // Without a limit on everything this is not the answer we know.
+    windows.iter().any(|w| w.label.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen: now, spare: 0 })
+}
+fn said(line: &str, now: i64, to_local: &impl Fn(i64) -> i64) -> Option<Window> {
+    let (what, rest) = line.split_once(": ")?;
+    let (label, length) = match what.strip_prefix("Current week") {
+        None if what == "Current session" => ("", 5 * 3600),
+        None => return None,
+        Some(of) => (of.trim().trim_start_matches('(').trim_end_matches(')'), 7 * DAY),
+    };
+    let used: f32 = rest.split_once("% used")?.0.trim().parse().ok().filter(|u: &f32| u.is_finite())?;
+    let resets_at = rest.split_once("resets ").and_then(|r| {
+        let there = wall(r.1.split(" (").next()?.trim(), to_local(now))?;
+        // The clocks may change before then, so the offset is the one of that moment.
+        let guess = there - (to_local(now) - now);
+        Some(there - (to_local(guess) - guess))
+    });
+    Some(Window { label: if label == "all models" { "" } else { label }.into(), used: used.clamp(0.0, 100.0), resets_at: resets_at.unwrap_or(0), length })
+}
+/// `Jun 15, 6:15pm`, `Jun 15 at 6pm` or `6:15pm`: the nearest such moment that is still to come, in local seconds.
+fn wall(s: &str, now: i64) -> Option<i64> {
+    let s = s.replace(" at ", ", ");
+    let (day, time) = s.split_once(", ").map_or((None, s.as_str()), |(d, t)| (Some(d), t));
+    let time = time.trim().to_lowercase();
+    let (clock, noon) = time.strip_suffix("am").map(|t| (t, 0)).or_else(|| time.strip_suffix("pm").map(|t| (t, 12)))?;
+    let (h, m) = clock.trim().split_once(':').unwrap_or((clock.trim(), "0"));
+    let (h, m) = (h.parse::<i64>().ok().filter(|h| (1..=12).contains(h))?, m.parse::<i64>().ok().filter(|m| (0..60).contains(m))?);
+    let clock = (h % 12 + noon) * 3600 + m * 60;
+    // It may just have passed.
+    let fits = |t: &i64| *t > now - 3600;
+    let today = Date::of(now);
+    let Some(day) = day else { return (0..2).map(|n| today.add(n).days() * DAY + clock).find(fits) };
+    let (month, d) = day.trim().split_once(' ')?;
+    let month = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].iter().position(|m| month.to_lowercase().starts_with(m))? as u8 + 1;
+    let d = d.trim().parse::<u8>().ok()?;
+    (0..2).filter_map(|n| Date::parse(&format!("{:04}-{month:02}-{d:02}", today.y + n))).map(|d| d.days() * DAY + clock).find(fits)
+}
+
+/// Whether `w` is a later reading than `than` of the same limit. Until its reset a limit only fills up,
+/// and the numbers themselves are all there is to tell by: a session of Claude Code that sits idle
+/// passes on what it once heard, again and again.
+fn later(w: &Window, than: &Window) -> bool {
+    // One source rounds to the minute, another to the hour.
+    match w.resets_at - than.resets_at {
+        d if d > 300 => true,
+        d if d < -300 => false,
+        _ => w.used > than.used,
+    }
+}
+/// Whether there is anything new in what a status line was just told.
+pub fn news(kept: Option<&Plan>, told: &Plan) -> bool {
+    let Some(kept) = kept else { return true };
+    told.windows.iter().any(|w| kept.windows.iter().find(|k| k.length == w.length).is_none_or(|k| later(w, k)))
+}
+/// The limits of Claude, from its own answer and from the status line. An answer of the last few minutes is right.
+pub fn agree(answer: Option<Plan>, line: Option<Plan>, now: i64) -> Option<Plan> {
+    let (Some(mut a), Some(l)) = (answer.clone(), line.clone()) else { return answer.or(line) };
+    if now - a.seen < 900 {
+        return answer;
+    }
+    for w in &mut a.windows {
+        if let Some(n) = l.windows.iter().find(|n| n.label == w.label && n.length == w.length && later(n, w)) {
+            *w = n.clone();
+            a.seen = a.seen.max(l.seen);
+        }
+    }
+    Some(a)
+}
+
 /// The last limits recorded in a Codex session file (one JSON object per line).
 pub fn codex(jsonl: &str, seen: i64) -> Option<Plan> {
     jsonl.lines().rev().filter(|l| l.contains("rate_limits")).find_map(|l| {
@@ -261,6 +336,39 @@ mod tests {
         assert_eq!(p.windows, [win(34.0, 1000, 18000), win(58.5, 2000, 7 * DAY)]);
         assert_eq!(claude(r#"{"rate_limits":{}}"#, 0), None);
         assert_eq!(claude("nope", 0), None);
+    }
+    #[test]
+    fn reads_what_claude_says() {
+        // 2027-06-15 13:45 UTC, two hours ahead.
+        let now = Date::new(2027, 6, 15).days() * DAY + 13 * 3600 + 45 * 60;
+        let local = |t: i64| t + 2 * 3600;
+        let say = |s: &str| claude_says(&serde_json::json!({ "result": s }).to_string(), now, local);
+        let p = say("You are using your subscription\n\nCurrent session: 22% used · 2h 30m of 5h · resets Jun 15, 6:15pm (Europe/Warsaw)\nCurrent week (all models): 58% used · day 3 of 7 · resets Jun 19, 8am (Europe/Warsaw)\nCurrent week (Opus): 12.5% used\n\nLast 24h\n  91%  Start fresh").unwrap();
+        let at = |d, h: i64, m: i64| Date::new(2027, 6, d).days() * DAY + h * 3600 + m * 60;
+        assert_eq!(p.windows[..2], [win(22.0, at(15, 16, 15), 18000), win(58.0, at(19, 6, 0), 7 * DAY)]);
+        assert_eq!((p.windows[2].label.as_str(), p.windows[2].used, p.windows[2].resets_at, p.seen), ("Opus", 12.5, 0, now));
+        let resets = |s: &str| say(&format!("Current session: 1% used · resets {s}")).unwrap().windows[0].resets_at;
+        assert_eq!(resets("Jan 2 at 12am (X)"), Date::new(2028, 1, 1).days() * DAY + 22 * 3600, "next year");
+        assert_eq!((resets("6:15pm"), resets("4am"), resets("12pm")), (at(15, 16, 15), at(16, 2, 0), at(16, 10, 0)));
+        assert_eq!((resets("soon"), resets("Feb 31, 7am"), resets("Jun 15, 25pm")), (0, 0, 0));
+        for bad in ["", "Please run /login", "Current week (Opus): 3% used", "Current session: lots% used", "Current session: NaN% used"] {
+            assert_eq!(say(bad), None, "{bad}");
+        }
+        assert_eq!((claude_says("nope", now, local), claude_says("{}", now, local)), (None, None));
+    }
+    #[test]
+    fn an_idle_session_is_not_news() {
+        let p = |five: (f32, i64), week: f32, seen| Plan { id: "claude".into(), seen, windows: vec![win(five.0, five.1, 18000), win(week, 900_000, 7 * DAY)], ..Default::default() };
+        let kept = p((30.0, 50_000), 49.0, 100);
+        assert!(news(None, &kept) && news(Some(&kept), &p((31.0, 50_000), 49.0, 0)) && news(Some(&kept), &p((0.0, 68_000), 49.0, 0)));
+        assert!(!news(Some(&kept), &p((10.0, 50_000), 45.0, 0)) && !news(Some(&kept), &p((99.0, 32_000), 49.0, 0)) && !news(Some(&kept), &kept));
+        // The line is written later, but knows less.
+        let old = p((10.0, 50_000), 45.0, 2000);
+        assert_eq!(agree(Some(kept.clone()), Some(old.clone()), 5000).unwrap(), kept);
+        let more = agree(Some(kept.clone()), Some(p((60.0, 50_000), 45.0, 2000)), 5000).unwrap();
+        assert_eq!((more.windows[0].used, more.windows[1].used, more.seen), (60.0, 49.0, 2000));
+        assert_eq!(agree(Some(kept.clone()), Some(p((60.0, 50_000), 45.0, 200)), 300).unwrap(), kept, "just asked");
+        assert_eq!((agree(None, Some(old.clone()), 0), agree(Some(kept.clone()), None, 0), agree(None, None, 0)), (Some(old), Some(kept), None));
     }
     #[test]
     fn reads_the_last_codex_line() {

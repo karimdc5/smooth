@@ -104,9 +104,8 @@ fn detail(st: &State, i: Island) -> String {
         }),
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(s.down), tr("Upload"), speed(s.up)),
         Island::Ai => {
-            let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}", p.name, percent(st.cfg.ai.shown(w.used / 100.0)))).collect();
-            let what = if st.cfg.ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
-            what + &all.join(", ")
+            let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}", p.name, limit(&st.cfg.ai, w.used))).collect();
+            all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         Island::LocalAi if st.chat.busy => tr("Thinking…").into(),
@@ -186,7 +185,7 @@ pub fn limit(ai: &Ai, used: f32) -> String {
     let p = percent(ai.shown(used / 100.0));
     match ai.count {
         Count::Left => tr("{} left").replace("{}", &p),
-        Count::Used => p,
+        Count::Used => tr("{} used").replace("{}", &p),
     }
 }
 pub fn speed(v: f64) -> String {

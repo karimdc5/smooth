@@ -411,12 +411,28 @@ pub fn agents(link: &Link) {
         link.send(Msg::Agents(rows.map(|r| smooth_core::agents::agents(&r))));
     });
 }
-/// Reads the limits the tools left on this computer, and whatever else the settings name.
-pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
+/// The last answer of Claude Code, asked anew when that was more than `age` seconds ago.
+fn claude_answer(age: u64) -> Option<Plan> {
+    static ASKED: Mutex<(Option<Instant>, Option<Plan>)> = Mutex::new((None, None));
+    let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    if asked.0.is_none_or(|t| t.elapsed().as_secs() >= age) {
+        // No answer leaves the last one, which says how old it is.
+        if let Some(p) = crate::install::claude_usage() {
+            asked.1 = Some(p);
+        }
+        asked.0 = Some(Instant::now());
+    }
+    asked.1.clone()
+}
+/// Reads the limits the tools left on this computer, and whatever else the settings name. Claude Code is
+/// asked itself, if the user has connected it and `ask` says how old its last answer may be, in seconds.
+pub fn limits(link: &Link, cfg: &smooth_core::config::Ai, ask: Option<u64>) {
     let (link, cfg) = (link.clone(), cfg.clone());
     thread("limits", move || {
         let f = claude_file();
-        let mut all: Vec<Plan> = std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?)).into_iter().collect();
+        let answer = ask.and_then(claude_answer);
+        let line = std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?));
+        let mut all: Vec<Plan> = usage::agree(answer, line, os::util::now()).into_iter().collect();
         if cfg.codex {
             all.extend(codex());
         }

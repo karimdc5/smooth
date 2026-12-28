@@ -329,7 +329,10 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         let v = w.used / 100.0;
         let shown = st.cfg.ai.shown(v);
         let mut t = l.cut_top(20.0);
-        ui.right(&percent(shown), t.cut_right(42.0), 13.0, 600, if v > 0.8 { load_color(&c, v) } else { c.text });
+        // Left or used: a bare number would be read as either.
+        let much = limit(&st.cfg.ai, w.used);
+        let wide = ui.p.measure(&much, 13.0, 600) + 10.0;
+        ui.right(&much, t.cut_right(wide), 13.0, 600, if v > 0.8 { load_color(&c, v) } else { c.text });
         let left = w.resets_at - now;
         let when = match left {
             _ if w.resets_at == 0 => String::new(),
