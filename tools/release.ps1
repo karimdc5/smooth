@@ -55,10 +55,11 @@ switch ($Step) {
         $text = [Text.Encoding]::GetEncoding(28591).GetString($bytes)
         $wide = [Text.Encoding]::Unicode.GetString($bytes) + [Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1)
         $all = ($text + $wide).Replace($repo, '')
-        $mine = @($env:USERNAME, $env:COMPUTERNAME) + @(git log --all --author="$(git config --global user.email)" --format='%an%n%ae' 2>$null) + @(git config --global user.name; git config --global user.email)
+        # Commits that are only on this computer may have been made under another name.
+        $mine = @($env:USERNAME, $env:COMPUTERNAME) + @(git log --branches --not --remotes --format='%an%n%ae') + @(git config --global user.name; git config --global user.email)
         $mine = $mine | Where-Object { $_ -and $_.Length -gt 3 } | Sort-Object -Unique
-        $bad = @($mine | Where-Object { $all.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 } | ForEach-Object { 'a name or address of yours' })
-        foreach ($p in '[A-Za-z]:\\Users\\(?!runneradmin|Public|Default|\\|\W)\w+', 'gh[pousr]_[A-Za-z0-9]{30,}', 'github_pat_\w{20,}', 'sk-[A-Za-z0-9_-]{30,}', '-----BEGIN [A-Z ]*PRIVATE KEY') {
+        $bad = @($mine | Where-Object { $all -match "(?<![A-Za-z])$([regex]::Escape($_))(?![A-Za-z])" } | ForEach-Object { "a name or address of yours: $_" })
+        foreach ($p in '[A-Za-z]:\\Users\\(?!runneradmin|Public|Default|\\|\W)\w+', 'gh[pousr]_[A-Za-z0-9]{30,}', 'github_pat_\w{20,}', '(?<![A-Za-z])sk-[A-Za-z0-9_-]{30,}', '-----BEGIN [A-Z ]*PRIVATE KEY') {
             if ($all -match $p) { $bad += "something like: $($Matches[0])" }
         }
         if ($bad) { throw "This must not go out. In it is $($bad -join ', ')" }
