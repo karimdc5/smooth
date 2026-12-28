@@ -41,6 +41,37 @@ pub fn refused(e: &Error) -> bool {
     e.code() == HRESULT(0x8007_2EFDu32 as i32)
 }
 
+/// Whether a program on this very computer answers at `path`. Says so within a second or two.
+pub fn answers(port: u16, path: &str) -> bool {
+    use std::io::{Read, Write};
+    use std::time::Duration;
+    let ask = || -> std::io::Result<bool> {
+        let mut s = std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(500))?;
+        s.set_read_timeout(Some(Duration::from_secs(1)))?;
+        s.set_write_timeout(Some(Duration::from_secs(1)))?;
+        s.write_all(format!("GET {path} HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").as_bytes())?;
+        // `HTTP/1.1 200`
+        let mut b = [0u8; 12];
+        s.read_exact(&mut b)?;
+        Ok(b.starts_with(b"HTTP/1.") && b.ends_with(b" 200"))
+    };
+    ask().unwrap_or(false)
+}
+
+/// What a program on this very computer says at `path`.
+pub fn get_here(port: u16, path: &str) -> Option<String> {
+    use std::io::{Read, Write};
+    use std::time::Duration;
+    let mut s = std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(500)).ok()?;
+    s.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+    s.write_all(format!("GET {path} HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").as_bytes()).ok()?;
+    let mut b = vec![];
+    s.take(LIMIT as u64).read_to_end(&mut b).ok()?;
+    let t = String::from_utf8_lossy(&b).into_owned();
+    let (head, body) = t.split_once("\r\n\r\n")?;
+    head.lines().next()?.contains(" 200").then(|| body.to_string())
+}
+
 /// Send JSON to a program on this very computer and hear its answer piece by piece, as it comes.
 /// It never leaves the machine, so it may travel unencrypted. `heard` returns whether to go on.
 pub fn post_here(port: u16, path: &str, json: &str, mut heard: impl FnMut(&[u8]) -> bool) -> Result<()> {

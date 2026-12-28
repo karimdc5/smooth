@@ -1,11 +1,13 @@
 //! Reading and writing the clipboard. Anything a password manager marks as secret is ignored.
 use crate::image::Pixels;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::*;
 use windows::Win32::System::Ole::*;
+use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::UI::Shell::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -206,10 +208,87 @@ fn put(format: u32, data: &[u8]) -> bool {
         SetClipboardData(format, Some(HANDLE(g.0))).is_ok()
     }
 }
+/// Mark what is written as nothing to keep a note of, for the lists of this and other programs.
+pub static UNSEEN: AtomicBool = AtomicBool::new(false);
+/// Until when whatever is copied is none of the user's doing, in milliseconds since the start of Windows.
+static HUSH: AtomicU64 = AtomicU64::new(0);
+pub fn hushed() -> bool {
+    unsafe { GetTickCount64() < HUSH.load(Relaxed) }
+}
+/// More than this is not worth the wait.
+const HEAVY: usize = 32 << 20;
+
+/// Everything on the clipboard, as it is. None if some of it could not be put back.
+fn all() -> Option<Vec<(u32, Vec<u8>)>> {
+    unsafe {
+        let _open = Open::new(0)?;
+        let (mut f, mut out, mut heavy) = (0, vec![], 0);
+        loop {
+            f = EnumClipboardFormats(f);
+            // Bitmaps and the like are handles of another kind. Windows makes them anew from the rest.
+            if f == 0 {
+                break;
+            } else if matches!(f, 2 | 3 | 9 | 14 | 0x80..=0x8e | 0x200..=0x3ff) {
+                continue;
+            }
+            // Something that is empty is still a mark, such as the one for passwords.
+            let b = bytes(f)?;
+            heavy += b.len();
+            if heavy > HEAVY {
+                return None;
+            }
+            out.push((f, b));
+        }
+        (!out.is_empty() || CountClipboardFormats() == 0).then_some(out)
+    }
+}
+/// The formats, their sizes and a number each that says whether they are still the same, but not what they are.
+#[cfg(test)]
+pub fn print() -> Option<Vec<(u32, usize, u64)>> {
+    use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+    let mut v: Vec<_> = all()?.iter().map(|x| (x.0, x.1.len(), BuildHasherDefault::<DefaultHasher>::default().hash_one(x))).collect();
+    v.sort();
+    Some(v)
+}
+/// The text that Ctrl+C gives in the window in front, for programs that cannot be asked. What was on the clipboard
+/// is there again afterwards.
+pub fn borrowed(owner: isize) -> Option<String> {
+    if owner == 0 {
+        // Without a window nothing could be put back.
+        return None;
+    }
+    let was = all()?;
+    unsafe {
+        HUSH.store(GetTickCount64() + 1500, Relaxed);
+        let before = GetClipboardSequenceNumber();
+        crate::keys::copy();
+        let since = std::time::Instant::now();
+        while GetClipboardSequenceNumber() == before {
+            if since.elapsed().as_millis() > 350 {
+                // Nothing was selected.
+                HUSH.store(0, Relaxed);
+                return None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        // It comes in several pieces.
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        let _open = Open::new(owner)?;
+        let text = bytes(CF_UNICODETEXT.0 as u32).map(|b| crate::util::text(&b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>()));
+        let _ = EmptyClipboard();
+        for (f, b) in &was {
+            put(*f, b);
+        }
+        text
+    }
+}
 pub fn write(owner: isize, c: &Clip) -> bool {
     unsafe {
         let Some(_open) = Open::new(owner) else { return false };
         let _ = EmptyClipboard();
+        if UNSEEN.load(Relaxed) {
+            put(RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing")), &[1]);
+        }
         match c {
             Clip::Text(t) => put(CF_UNICODETEXT.0 as u32, &t.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<_>>()),
             Clip::Files(f) => {
@@ -233,6 +312,28 @@ pub fn write(owner: isize, c: &Clip) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Whatever other tests do meanwhile, the clipboard is as before once the file at `KEEP_UNTIL` is there.
+    #[test]
+    #[ignore]
+    fn keeps_the_clipboard() {
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        let until = std::env::var("KEEP_UNTIL").unwrap();
+        let h = unsafe { CreateWindowExW(Default::default(), w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None) }.unwrap();
+        let (was, mark) = (all().expect("cannot be put back"), print());
+        println!("kept");
+        while !std::path::Path::new(&until).exists() {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        {
+            let _open = Open::new(h.0 as isize).unwrap();
+            unsafe { EmptyClipboard() }.unwrap();
+            for (f, b) in &was {
+                put(*f, b);
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(900));
+        println!("clipboard as before: {}", mark == print());
+    }
     #[test]
     fn transparent_pictures_lie_on_white() {
         // Clear, half red (premultiplied), solid blue, above a row of black.

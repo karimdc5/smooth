@@ -1,6 +1,6 @@
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
-use crate::state::{Field, State, What};
+use crate::state::{Act, Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
@@ -9,6 +9,7 @@ use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
 use smooth_core::config::Edge;
+use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Spring};
 use std::collections::{BTreeMap, HashMap};
@@ -31,6 +32,10 @@ pub struct Cx<'a> {
 const TILE: f32 = 480.0;
 /// How long a list that follows something stays where the user scrolled it.
 const READING: Duration = Duration::from_secs(4);
+/// So close to the end of a conversation, the view follows what is written.
+const NEAR: f32 = 40.0;
+/// From here on there is a button that leads back to it.
+const FAR: f32 = 100.0;
 /// How much an icon grows right under the pointer.
 const GROWTH: f32 = 1.4;
 
@@ -75,6 +80,8 @@ impl Body {
         clip.SetSize(Vector2 { X: a.w, Y: a.h })?;
         clip.SetClip(&c.CreateInsetClip()?)?;
         let scroller = c.CreateContainerVisual()?;
+        // The strips fade out towards an end that has not been reached, and this is where they look.
+        scroller.SetSize(Vector2 { X: a.w, Y: total * k })?;
         clip.Children()?.InsertAtTop(&scroller)?;
         let hover = Frame::new(cx.gfx, (a.w, total * k), 0.0, cx.st.pal.glow)?;
         scroller.Children()?.InsertAtTop(&hover.visual)?;
@@ -121,7 +128,7 @@ impl Body {
                 let top = (y * k).round();
                 l.visual.SetOffset(Vector3 { X: 0.0, Y: top, Z: 0.0 })?;
                 if self.limit() > 0.0 {
-                    soft_edges(cx.gfx, l, &self.scroller.cast()?, top, self.area.h * k, self.total * k, 26.0 * k)?;
+                    soft_edges(cx.gfx, l, &self.scroller.cast()?, top, self.area.h * k, 26.0 * k)?;
                 }
                 kids.InsertAtBottom(&l.visual)?;
             }
@@ -190,6 +197,28 @@ impl Body {
             self.mark(cx.scale, spring)?;
         }
         Ok(())
+    }
+    /// There is more or less of it than before, and nothing else has changed. `end`: bring the end into view.
+    fn grow(&mut self, cx: &Cx, total: f32, end: bool) -> Result<()> {
+        let k = cx.scale;
+        let (w, was) = ((self.area.w * k).round(), self.limit());
+        self.total = total;
+        let size = Vector2 { X: w, Y: total * k };
+        self.scroller.SetSize(size)?;
+        for f in [Some(&self.hover), self.ring.as_ref(), self.focus.as_ref()].into_iter().flatten() {
+            f.visual.SetSize(size)?;
+        }
+        if (was > 0.0) != (self.limit() > 0.0) {
+            // They have soft edges only where there is something to scroll.
+            let kids = self.scroller.Children()?;
+            std::mem::take(&mut self.strips).values().try_for_each(|l| kids.Remove(&l.visual))?;
+        }
+        let to = if end { self.limit() } else { self.scroll.min(self.limit()) };
+        if to != self.scroll {
+            self.scroll = to;
+            glide(&self.scroller, 0.0, -(to * k).round(), cx.motion.follow().map(|s| Spring::new(s.omega, 1.0)))?;
+        }
+        self.mark(k, None)
     }
     fn limit(&self) -> f32 {
         (self.total - self.area.h).max(0.0)
@@ -262,8 +291,11 @@ pub struct Page {
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
     scene: Option<((views::rogue::Scene, Rect), Puppet)>,
+    manner: views::rogue::Manner,
     marquee: Option<(Rect, String, Marquee)>,
     sprites: HashMap<String, Live>,
+    /// The way back to the end of a conversation, and whether something was written there in the meantime.
+    jump: Option<(Layer, bool)>,
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
     turned: bool,
@@ -292,8 +324,10 @@ impl Page {
             caret: None,
             wave: None,
             scene: None,
+            manner: Default::default(),
             marquee: None,
             sprites: HashMap::new(),
+            jump: None,
             gone: vec![],
             turned: false,
             held: None,
@@ -337,16 +371,27 @@ impl Page {
             out = ui.out;
         })?;
         let tail = std::mem::replace(&mut self.out, out).tail;
+        let mut more = false;
         self.parts(cx)?;
         self.scene(cx, glass, was)?;
+        self.behave(cx)?;
         self.sprites(cx)?;
         match self.out.body {
             Some((area, total)) => {
+                // A conversation goes on in place: the words that are there stay, and the view glides after the new ones.
+                more = !swap && self.out.tail == tail && self.body.as_ref().is_some_and(|b| total > b.total);
+                let on = !swap && self.out.tail.is_some() && tail.is_some();
+                if let Some(b) = self.body.as_mut().filter(|b| on && b.area == area && b.total != total) {
+                    let end = self.out.tail != tail || b.scroll >= b.limit() - NEAR;
+                    b.grow(cx, total, end)?;
+                }
                 if swap || self.body.as_ref().is_none_or(|b| b.area != area || b.total != total) {
                     let was = self.body.take();
                     let mut b = Body::new(cx, &self.root, area, total)?;
                     if swap {
-                        b.scroll = 0.0;
+                        // A conversation is opened where it was left: at its end.
+                        b.scroll = if self.out.tail.is_some() { b.limit() } else { 0.0 };
+                        glide(&b.scroller, 0.0, -(b.scroll * k).round(), None)?;
                         fade(&b.clip, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
                         if let Some(old) = was {
                             self.retire(cx, old)?;
@@ -383,11 +428,52 @@ impl Page {
                 }
             }
         }
+        self.jump(cx, more, true)?;
         if swap {
             // Places have new numbers: no frame may stay on the place it had.
             self.hover(cx, None)?;
             self.focus(cx, w, None)?;
         }
+        Ok(())
+    }
+
+    /// Offer the way back to the end if that is out of sight. `more`: something was added there just now.
+    fn jump(&mut self, cx: &Cx, more: bool, painted: bool) -> Result<()> {
+        self.out.spots.retain(|s| !matches!(s.act, Act::ToEnd));
+        let far = self.out.tail.and(self.body.as_ref()).filter(|b| b.limit() - b.scroll > FAR).map(|b| b.area);
+        let Some(area) = far else {
+            if let Some((l, _)) = self.jump.take() {
+                let out = cx.motion.content_out();
+                fade(&l.visual, None, 0.0, out, Duration::ZERO)?;
+                self.gone.push((self.root.clone(), l.visual.cast()?, Instant::now() + out));
+            }
+            return Ok(());
+        };
+        let (k, was) = (cx.scale, self.jump.as_ref().map(|j| j.1));
+        let new = more || was == Some(true);
+        let label = if new { tr("New text") } else { tr("To the end") };
+        let wide = if new { cx.gfx.shared.measure(label, 12.0, 600, None).0.ceil() + 40.0 } else { 34.0 };
+        let r = rect(area.cx() - wide / 2.0, area.bottom() - 44.0, wide, 34.0);
+        if painted || was != Some(new) {
+            let l = match self.jump.take() {
+                Some((l, _)) => {
+                    self.drop_part(&l.visual);
+                    l
+                }
+                None => {
+                    let l = cx.gfx.layer()?;
+                    fade(&l.visual, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
+                    l
+                }
+            };
+            l.paint(r.w + 2.0, r.h + 2.0, k, |p| views::local::jump(&mut Ui::new(p, cx.st, cx.ctx), rect(0.0, 0.0, r.w, r.h), new.then_some(label)))?;
+            let at = px(r, k);
+            l.visual.SetOffset(Vector3 { X: at.x, Y: at.y, Z: 0.0 })?;
+            self.root.Children()?.InsertAtTop(&l.visual)?;
+            self.jump = Some((l, new));
+        }
+        // Its highlight would be below it.
+        self.out.spots.push(Spot { glow: None, tip: Some(tr("To the end").into()), ..Spot::button(r, label, 17.0, Act::ToEnd) });
         Ok(())
     }
 
@@ -489,11 +575,32 @@ impl Page {
         if let Some((s, r)) = want {
             let k = r.w / s.size().0;
             let limbs = views::rogue::limbs(s);
-            let man = Puppet::new(cx.gfx, r, k, &limbs, cx.motion.panel(), cx.motion.content_in(), |p, i| views::rogue::limb(p, s, i))?;
+            let man = Puppet::new(cx.gfx, r, k, &limbs, cx.motion.panel(), cx.motion.content_in(), (s == views::rogue::Scene::Hologram).then_some(60.0), |p, i| views::rogue::limb(p, s, i))?;
             self.root.Children()?.InsertAtTop(&man.visual)?;
-            self.scene = Some(((s, r), man));
+            if self.out.hail && cx.motion.lively() {
+                man.once(&views::rogue::Whim::Hail.acts(s), Duration::from_millis(700))?;
+            }
+            (self.scene, self.manner) = (Some(((s, r), man)), Default::default());
         }
         Ok(())
+    }
+    /// He goes on as what is happening asks for.
+    fn behave(&mut self, cx: &Cx) -> Result<()> {
+        use views::rogue::{Manner, Whim};
+        let want = if cx.motion.lively() { self.out.manner } else { Manner::Plain };
+        let Some(((s, _), man)) = self.scene.as_ref().filter(|_| self.manner != want) else { return Ok(()) };
+        man.stay(&want.acts(*s), cx.motion.follow())?;
+        if std::mem::replace(&mut self.manner, want) == Manner::Dozing && cx.motion.lively() {
+            man.once(&Whim::Startle.acts(*s), Duration::ZERO)?;
+        }
+        Ok(())
+    }
+    /// He does something once, if he is there and the user likes things to move.
+    pub fn whim(&self, cx: &Cx, w: views::rogue::Whim) -> Result<()> {
+        match &self.scene {
+            Some(((s, _), man)) if cx.motion.lively() => man.once(&w.acts(*s), Duration::ZERO),
+            _ => Ok(()),
+        }
     }
 
     /// Match the sprites on screen with the ones the view declared: move, change, add, remove.
@@ -616,6 +723,15 @@ impl Page {
             Poke::Dip => play::dip(&v, 7.0 * up, cx.motion.bounce()),
         }
     }
+    /// He nods: something was said that he will remember, or he has an answer.
+    pub fn nod(&self, cx: &Cx) -> Result<()> {
+        let Some((_, l)) = self.sprites.values().find(|l| l.sprite.draw == Drawn::Face).and_then(|l| l.pic.as_ref()) else { return Ok(()) };
+        let time = cx.motion.hop();
+        if cx.motion.reduced || time.is_zero() {
+            return Ok(());
+        }
+        play::nod(&l.visual.cast()?, 5.0 * cx.scale, 0.0, time)
+    }
     /// Rogue notices the pointer on him, and loses interest when it leaves.
     pub fn notice(&self, cx: &Cx, on: bool) -> Result<()> {
         /// How his head stays while he is looked at.
@@ -694,6 +810,9 @@ impl Page {
 
     /// What is at a point of the page. Later spots lie on top of earlier ones.
     pub fn hit(&self, x: f32, y: f32) -> Option<Place> {
+        if let Some(i) = self.out.spots.iter().rposition(|s| matches!(s.act, Act::ToEnd) && s.r.contains(x, y)) {
+            return Some(Place::Chrome(i));
+        }
         if let Some(b) = self.body.as_ref().filter(|b| b.area.contains(x, y)) {
             let (bx, by) = (x - b.area.x, y - b.area.y + b.scroll);
             return b.out.spots.iter().rposition(|s| s.r.contains(bx, by)).map(Place::Body);
@@ -828,7 +947,8 @@ impl Page {
         match self.body.as_mut().filter(|b| b.limit() > 0.0) {
             Some(b) => {
                 b.turned = Some(Instant::now());
-                b.go(cx, w, b.scroll + by, spring).map(|_| true)
+                b.go(cx, w, b.scroll + by, spring)?;
+                self.jump(cx, false, false).map(|_| true)
             }
             None => Ok(false),
         }

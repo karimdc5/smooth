@@ -167,6 +167,42 @@ pub fn from_hbitmap(b: HBITMAP) -> Option<Pixels> {
         (n != 0).then_some(Pixels { w: w as u32, h: h as u32, bgra })
     }
 }
+/// What is on a part of the screen now, without these windows of ours.
+pub fn screen(x: i32, y: i32, w: i32, h: i32, without: &[isize]) -> Option<Pixels> {
+    let hide = |a: WINDOW_DISPLAY_AFFINITY| {
+        for w in without {
+            unsafe {
+                let _ = SetWindowDisplayAffinity(crate::util::hwnd(*w), a);
+            }
+        }
+        // It holds from the next frame on.
+        for _ in 0..3 {
+            unsafe {
+                let _ = windows::Win32::Graphics::Dwm::DwmFlush();
+            }
+        }
+    };
+    hide(WDA_EXCLUDEFROMCAPTURE);
+    let p = unsafe {
+        let dc = GetDC(None);
+        let mem = CreateCompatibleDC(Some(dc));
+        let map = CreateCompatibleBitmap(dc, w, h);
+        let old = SelectObject(mem, map.into());
+        let ok = BitBlt(mem, 0, 0, w, h, Some(dc), x, y, SRCCOPY | CAPTUREBLT).is_ok();
+        SelectObject(mem, old);
+        let mut p = if ok { from_hbitmap(map) } else { None };
+        // Nothing there says how solid it is.
+        if let Some(p) = &mut p {
+            p.bgra.as_chunks_mut::<4>().0.iter_mut().for_each(|q| q[3] = 255);
+        }
+        let _ = DeleteObject(map.into());
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, dc);
+        p
+    };
+    hide(WDA_NONE);
+    p
+}
 fn premultiply(p: &mut Pixels) {
     for q in p.bgra.as_chunks_mut::<4>().0 {
         let a = q[3] as u32;

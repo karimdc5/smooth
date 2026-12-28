@@ -3,17 +3,26 @@ mod acts;
 mod app;
 mod ask;
 mod clips;
+mod deeds;
 mod drop;
 mod guard;
+mod folders;
+mod hands;
+mod pilot;
+mod here;
 mod icons;
 mod input;
 mod install;
 mod jobs;
 mod layout;
+mod lookup;
 mod overlay;
+mod papers;
 mod pick;
 mod render;
 mod search;
+mod season;
+mod sources;
 mod state;
 mod surface;
 mod take;
@@ -99,7 +108,8 @@ fn run(trial: bool) {
     }
     let var = |k: &str| std::env::var(k).ok();
     let screens = var("SMOOTH_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
-    let how = app::Run { trial, hands_off: var("SMOOTH_TEST").is_some(), screens };
+    let how = app::Run { trial, hands_off: var("SMOOTH_TEST").is_some(), fingers: var("SMOOTH_FINGERS").is_some(), screens };
+    smooth_platform::clipboard::UNSEEN.store(how.hands_off, std::sync::atomic::Ordering::Relaxed);
     if !trial {
         // A copy that did not end properly may have left the taskbar hidden.
         taskbar::give_back(PATIENCE);

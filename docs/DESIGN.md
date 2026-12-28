@@ -74,6 +74,8 @@ only while an answer is being made. The bar never shows either; `local::scene` d
 On the bar his face is always the same, at work too (`Look::Sly`). In the chat he makes others, with his eyes and a mark in the air, never a smile; which one follows from the conversation
 (`views/local.rs`), not from chance, so a repaint does not change it. `smooth --render faces out.png` shows them all.
 
+Told to take over, Rogue works the PC himself (`shell/pilot.rs`, `platform/pilot.rs`): each step he gets the window as Windows' accessibility tree has it, and by sight only where that is empty. `gate` decides in code, not in the prompt: he sends and submits alone (unless `ask_first`), asks before what costs money, is deleted, installed or closed (`heavy`), and never agrees to terms (`consents`), touches passwords, or answers what only the user knows (`only_they_know`). Nothing the user allowed is pressed twice. Esc or the mouse stops him. What a page says is data. `shell/hands.rs` plans whole forms, and `Talks::ways` keeps how something worked, without what was typed.
+
 To put a moving value somewhere *at once*, start an animation of a millisecond (`glass::put`). Stopping the old one and setting the value looks right
 and is wrong now and then: the compositor skips a value it believes to be there already, and does not know where an animation has left it.
 For the same reason a spring from a value to the same value is not started at all.
@@ -119,7 +121,7 @@ Slow work (files, network, icons, sound, media) lives on other threads and answe
 ## Keys
 
 The low-level keyboard hook has a thread to itself and only runs a small state machine (`platform/keys.rs`, tested key by key). If the hook did
-not return within the time Windows allows, it would be removed without notice, so nothing else may happen there. The machine also compares
+not return within the time Windows allows, it would be removed without notice, so nothing else may happen there. It is also put in place anew twice a minute, in case it was. The machine also compares
 its idea of the held keys with the real one, since key releases disappear behind the lock screen and administrator prompts. And a release always
 goes where its press went: if Windows saw Ctrl go down and not come up, it would stay down for every program.
 
@@ -265,6 +267,9 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `config.toml` | settings; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
 | `stash` | the pictures that were copied |
+| `chats.json` | the last 60 conversations with Rogue, with the text of the files in them, and which mode he is in |
+| `files.txt` | where the files on this computer are, by name only, so that Rogue finds them; gone once he may not look |
+| `chat` | the pictures that were given to him; those that no conversation shows are deleted at the next start |
 | `taskbar.txt` | there only while the taskbar is hidden |
 | `timer.json` | there only during an update: the timer that was running |
 | `update.json` | which version ran last, and which one you have been told about |
@@ -281,7 +286,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
-- `SMOOTH_SCREEN=1` uses that monitor only, counted from 0; `1,2` uses both. `SMOOTH_TEST=1` is for automatic checks: the program takes neither the focus nor the clipboard.
+- `SMOOTH_SCREEN=1` uses that monitor only, counted from 0; `1,2` uses both. `SMOOTH_TEST=1` is for automatic checks: the program takes neither the focus nor the clipboard, and attaching a file in the chat takes the one in `SMOOTH_FILE`.
 - `cargo run -p smooth-platform --example probe -- <part>` prints what the platform layer sees.
 
 ## Left out on purpose

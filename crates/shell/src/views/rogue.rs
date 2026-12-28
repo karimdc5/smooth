@@ -2,7 +2,7 @@
 //! nothing but two glowing eyes. He is a face on the bar, a hologram in the chat, and sits at a desk there
 //! while he works on an answer. Everything is curves and soft light, so he is as sharp in the bar as he is
 //! large in the chat.
-use smooth_compose::parts::{Joint, Limb};
+use smooth_compose::parts::{Act, Joint, Limb};
 use smooth_compose::{Outline, Paint, Painter, Pose};
 use smooth_core::color::{rgb, Color};
 use smooth_core::{rect, Rect};
@@ -507,6 +507,91 @@ const FLASHES: [&[(f32, f32)]; 2] = [
     &[(0.0, 0.0), (0.26, 0.0), (0.28, 1.0), (0.48, 0.0), (0.64, 0.0), (0.66, 1.0), (0.86, 0.0), (0.95, 0.0), (0.97, 0.8), (1.0, 0.0)],
 ];
 
+/// What he does besides, for as long as something goes on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Manner {
+    #[default]
+    Plain,
+    /// Something is looked up: he leans towards the screen and reads along.
+    Reading,
+    /// He thinks hard, and looks at the ceiling.
+    Pondering,
+    /// Nobody has said anything for a while.
+    Dozing,
+}
+/// What he does once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whim {
+    /// A slow no.
+    Shake,
+    /// Of the eyes.
+    Roll,
+    /// Somebody is there after all.
+    Startle,
+    /// Up on his toes, for a day that begins.
+    Hail,
+}
+const fn does(limb: usize, joint: Joint, secs: f32, keys: &'static [(f32, f32)], again: bool) -> Act {
+    Act { limb, joint, secs, keys, again }
+}
+/// Where his head and his eyes are among the pieces.
+const AT_HEAD: usize = 1;
+const AT_EYES: usize = 2;
+const AT_FIGURE: usize = 2;
+const AT_GAZE: usize = 3;
+impl Manner {
+    pub fn acts(self, scene: Scene) -> Vec<Act> {
+        match (self, scene) {
+            (Manner::Reading, Scene::Desk) => vec![
+                does(0, Joint::X, 0.3, &[(1.0, 2.4)], false),
+                does(AT_HEAD, Joint::X, 0.3, &[(1.0, 6.0)], false),
+                does(AT_HEAD, Joint::Turn, 0.3, &[(1.0, 8.0)], false),
+                // Along the line and quickly back, as eyes do.
+                does(AT_EYES, Joint::X, 1.5, &[(0.0, -2.2), (0.36, 2.2), (0.46, -2.2), (0.86, 2.2), (1.0, -2.2)], true),
+                does(AT_EYES, Joint::Y, 3.0, &[(0.0, 0.0), (0.20, 0.0), (0.26, 1.0), (0.46, 1.0), (0.52, 2.0), (0.92, 2.0), (1.0, 0.0)], true),
+            ],
+            (Manner::Pondering, Scene::Desk) => vec![
+                does(AT_HEAD, Joint::Turn, 0.5, &[(1.0, -9.0)], false),
+                does(AT_EYES, Joint::Y, 0.5, &[(1.0, -3.4)], false),
+                does(AT_EYES, Joint::X, 6.0, &[(0.0, 1.8), (0.4, 1.8), (0.5, -1.4), (0.9, -1.4), (1.0, 1.8)], true),
+            ],
+            (Manner::Dozing, Scene::Hologram) => vec![
+                does(AT_FIGURE, Joint::Turn, 1.6, &[(1.0, 3.2)], false),
+                does(AT_FIGURE, Joint::Y, 1.6, &[(1.0, 10.0)], false),
+                // The lids fall, open once more, and fall for good.
+                does(AT_GAZE, Joint::Tall, 2.2, &[(0.35, 0.3), (0.55, 0.75), (1.0, 0.18)], false),
+                does(AT_GAZE, Joint::Y, 2.2, &[(1.0, 16.0)], false),
+            ],
+            _ => vec![],
+        }
+    }
+}
+impl Whim {
+    pub fn acts(self, scene: Scene) -> Vec<Act> {
+        match (self, scene) {
+            (Whim::Shake, Scene::Desk) => vec![
+                does(AT_HEAD, Joint::Turn, 1.6, &[(0.0, 0.0), (0.16, -9.0), (0.40, 9.0), (0.64, -8.0), (0.84, 4.0), (1.0, 0.0)], false),
+                does(AT_HEAD, Joint::X, 1.6, &[(0.0, 0.0), (0.16, -4.0), (0.40, 4.0), (0.64, -3.6), (0.84, 1.6), (1.0, 0.0)], false),
+                does(AT_EYES, Joint::Tall, 1.6, &[(0.0, 1.0), (0.14, 0.5), (0.84, 0.5), (1.0, 1.0)], false),
+            ],
+            (Whim::Roll, Scene::Desk) => vec![
+                does(AT_EYES, Joint::X, 1.1, &[(0.0, 0.0), (0.22, -4.0), (0.48, 0.0), (0.74, 4.0), (1.0, 0.0)], false),
+                does(AT_EYES, Joint::Y, 1.1, &[(0.0, 0.0), (0.22, -2.4), (0.48, -6.0), (0.74, -2.4), (1.0, 0.0)], false),
+                does(AT_HEAD, Joint::Turn, 1.1, &[(0.0, 0.0), (0.48, -7.0), (0.80, 2.0), (1.0, 0.0)], false),
+            ],
+            (Whim::Startle, Scene::Hologram) => vec![
+                does(AT_FIGURE, Joint::Y, 0.6, &[(0.0, 0.0), (0.28, -46.0), (0.62, 0.0), (0.80, -10.0), (1.0, 0.0)], false),
+                does(AT_GAZE, Joint::Tall, 0.6, &[(0.0, 1.0), (0.2, 1.25), (0.7, 1.25), (1.0, 1.0)], false),
+            ],
+            (Whim::Hail, Scene::Hologram) => vec![
+                does(AT_FIGURE, Joint::Y, 1.1, &[(0.0, 0.0), (0.18, -52.0), (0.38, 0.0), (0.56, -30.0), (0.74, 0.0), (1.0, 0.0)], false),
+                does(AT_FIGURE, Joint::Turn, 1.1, &[(0.0, 0.0), (0.20, -4.0), (0.56, 4.0), (0.80, -1.0), (1.0, 0.0)], false),
+            ],
+            _ => vec![],
+        }
+    }
+}
+
 /// The parts of a scene for the compositor.
 pub fn limbs(scene: Scene) -> Vec<Limb> {
     /// How far below his seat he is when he is first seen: he rises into it.
@@ -794,6 +879,20 @@ mod tests {
                 assert!(c.keys.windows(2).all(|k| k[0].0 < k[1].0), "{p:?}");
             }
         }
+    }
+    #[test]
+    fn whims_end_where_they_began() {
+        for s in [Scene::Hologram, Scene::Desk] {
+            for a in [Whim::Shake, Whim::Roll, Whim::Startle, Whim::Hail].into_iter().flat_map(|w| w.acts(s)) {
+                let rest = if a.joint == Joint::Tall { 1.0 } else { 0.0 };
+                assert_eq!((a.keys[0], a.keys[a.keys.len() - 1], a.again), ((0.0, rest), (1.0, rest), false));
+            }
+            for a in [Manner::Reading, Manner::Pondering, Manner::Dozing].into_iter().flat_map(|m| m.acts(s)) {
+                assert!(a.limb < s.pieces().len() && a.keys[a.keys.len() - 1].0 == 1.0);
+                assert!(!a.again || a.keys[0] == (0.0, a.keys[a.keys.len() - 1].1));
+            }
+        }
+        assert_eq!([Scene::Desk.pieces()[AT_HEAD].0, Scene::Desk.pieces()[AT_EYES].0, Scene::Hologram.pieces()[AT_FIGURE].0, Scene::Hologram.pieces()[AT_GAZE].0], [Piece::Head, Piece::Eyes, Piece::Figure, Piece::Gaze]);
     }
     #[test]
     fn what_hangs_on_something_comes_after_it() {

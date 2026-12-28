@@ -591,3 +591,21 @@ mod tests {
         assert!(!overlay_style(WS_EX_TOPMOST));
     }
 }
+/// The window whose title begins like this. For tests with made-up windows.
+#[doc(hidden)]
+pub fn titled(begin: &str) -> Option<isize> {
+    unsafe extern "system" fn each(h: HWND, l: LPARAM) -> windows::core::BOOL {
+        unsafe {
+            let want = &mut *(l.0 as *mut (String, Option<isize>));
+            let mut b = [0u16; 300];
+            let n = GetWindowTextW(h, &mut b).max(0) as usize;
+            if IsWindowVisible(h).as_bool() && String::from_utf16_lossy(&b[..n]).starts_with(&want.0) {
+                want.1 = Some(h.0 as isize);
+            }
+        }
+        true.into()
+    }
+    let mut want = (begin.to_string(), None);
+    let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut want as *mut _ as isize)) };
+    want.1
+}

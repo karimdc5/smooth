@@ -36,6 +36,8 @@ pub enum Ev {
     /// The shell hook: code and window.
     Shell(u32, isize),
     Clipboard,
+    /// Ctrl+Alt+R.
+    Hotkey,
     Settings(u32),
     Display,
     /// Woke up from sleep.
@@ -176,6 +178,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 return DefWindowProcW(h, m, w, l);
             }
             WM_CLIPBOARDUPDATE => push(Ev::Clipboard),
+            WM_HOTKEY => push(Ev::Hotkey),
             WM_SETTINGCHANGE => push(Ev::Settings(w.0 as u32)),
             WM_DISPLAYCHANGE | WM_DPICHANGED => push(Ev::Display),
             WM_POWERBROADCAST => match w.0 as u32 {

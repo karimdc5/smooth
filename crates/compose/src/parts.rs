@@ -218,8 +218,8 @@ impl Marquee {
 }
 
 /// Let a strip of scrolled content fade out at the edges of its view instead of being cut off.
-/// `scroller` moves the strips, `y` is the strip's place on it, `view` and `total` are heights.
-pub fn soft_edges(gfx: &Gfx, strip: &Layer, scroller: &Visual, y: f32, view: f32, total: f32, soft: f32) -> Result<()> {
+/// `scroller` moves the strips and is as high as all of them, `y` is the strip's place on it, `view` the height one sees.
+pub fn soft_edges(gfx: &Gfx, strip: &Layer, scroller: &Visual, y: f32, view: f32, soft: f32) -> Result<()> {
     let c = &gfx.compositor;
     let g = c.CreateLinearGradientBrush()?;
     g.SetMappingMode(CompositionMappingMode::Absolute)?;
@@ -232,7 +232,7 @@ pub fn soft_edges(gfx: &Gfx, strip: &Layer, scroller: &Visual, y: f32, view: f32
     };
     // Nothing fades at an end that has been reached.
     let top = format!("Clamp(-s.Offset.Y, 0, {soft}) / {view}");
-    let bottom = format!("1 - Clamp({total} - {view} + s.Offset.Y, 0, {soft}) / {view}");
+    let bottom = format!("1 - Clamp(s.Size.Y - {view} + s.Offset.Y, 0, {soft}) / {view}");
     for (a, at) in [(0.0, None), (1.0, Some(top)), (1.0, Some(bottom)), (0.0, None)] {
         let last = g.ColorStops()?.Size()? == 3;
         let s = c.CreateColorGradientStopWithOffsetAndColor(last as u8 as f32, ui_color(Color::WHITE.alpha(a)))?;
@@ -269,7 +269,8 @@ impl Caret {
         a.InsertKeyFrameWithEasingFunction(0.5, 0.0, &step)?;
         a.InsertKeyFrameWithEasingFunction(1.0, 1.0, &step)?;
         a.SetDuration(span(Duration::from_millis(1060)))?;
-        a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+        // For half a minute, then it stays: a blinking line has the whole screen put together anew with every frame.
+        a.SetIterationCount(28)?;
         self.visual.StartAnimation(h!("Opacity"), &a)
     }
 }
@@ -284,6 +285,16 @@ pub enum Joint {
     /// Height, as a share of its own.
     Tall,
     Shine,
+}
+
+fn name(j: Joint) -> &'static HSTRING {
+    match j {
+        Joint::X => h!("Offset.X"),
+        Joint::Y => h!("Offset.Y"),
+        Joint::Turn => h!("RotationAngleInDegrees"),
+        Joint::Tall => h!("Scale.Y"),
+        Joint::Shine => h!("Opacity"),
+    }
 }
 
 /// A piece of a puppet, in the units the puppet is drawn in.
@@ -321,10 +332,61 @@ impl Limb {
 pub struct Puppet {
     pub visual: ContainerVisual,
     limbs: Vec<Layer>,
+    /// What holds each limb, and where it is at rest.
+    holders: Vec<(ContainerVisual, (f32, f32))>,
+    /// Between the two, for what he does once: so that adds to whatever goes on.
+    whims: Vec<ContainerVisual>,
+    k: f32,
+}
+/// Something a limb does besides its own movements: from wherever it is through these places.
+pub struct Act {
+    pub limb: usize,
+    pub joint: Joint,
+    pub secs: f32,
+    pub keys: &'static [(f32, f32)],
+    /// Over and over, until the next.
+    pub again: bool,
 }
 impl Puppet {
+    /// Go on like this until the next time. What is not in `acts` goes back to its place.
+    pub fn stay(&self, acts: &[Act], spring: Option<Spring>) -> Result<()> {
+        for (i, (v, at)) in self.holders.iter().enumerate() {
+            for (j, name, rest) in [(Joint::X, h!("Offset.X"), at.0), (Joint::Y, h!("Offset.Y"), at.1), (Joint::Turn, h!("RotationAngleInDegrees"), 0.0), (Joint::Tall, h!("Scale.Y"), 1.0)] {
+                match acts.iter().find(|a| a.limb == i && a.joint == j) {
+                    Some(a) => self.run(v, a, rest, Duration::ZERO)?,
+                    None => go(v, name, None, rest, spring, Duration::ZERO)?,
+                }
+            }
+        }
+        Ok(())
+    }
+    /// Do this once, on top of everything else. It has to end where it began.
+    pub fn once(&self, acts: &[Act], after: Duration) -> Result<()> {
+        acts.iter().try_for_each(|a| self.run(&self.whims[a.limb], a, if a.joint == Joint::Tall { 1.0 } else { 0.0 }, after))
+    }
+    fn run(&self, v: &ContainerVisual, a: &Act, rest: f32, after: Duration) -> Result<()> {
+        let c = v.Compositor()?;
+        let [p, q] = Cycle::EASE;
+        let ease = c.CreateCubicBezierEasingFunction(v2(p.0, p.1), v2(q.0, q.1))?;
+        let anim = c.CreateScalarKeyFrameAnimation()?;
+        for (t, x) in a.keys {
+            // Height is a share, all others are how far from the place.
+            let to = match a.joint {
+                Joint::X | Joint::Y => rest + x * self.k,
+                Joint::Turn | Joint::Tall | Joint::Shine => *x,
+            };
+            anim.InsertKeyFrameWithEasingFunction(*t, to, &ease)?;
+        }
+        anim.SetDuration(span(Duration::from_secs_f32(a.secs)))?;
+        anim.SetDelayTime(span(after))?;
+        if a.again {
+            anim.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+        }
+        v.StartAnimation(name(a.joint), &anim)
+    }
+    /// `long`: after so many seconds he stands still, as every movement keeps the graphics card awake.
     /// `k`: pixels per unit. Without a `spring` it stands still and is simply there.
-    pub fn new(gfx: &Rc<Gfx>, at: Rect, k: f32, limbs: &[Limb], spring: Option<Spring>, time: Duration, draw: impl Fn(&mut Painter, usize)) -> Result<Puppet> {
+    pub fn new(gfx: &Rc<Gfx>, at: Rect, k: f32, limbs: &[Limb], spring: Option<Spring>, time: Duration, long: Option<f32>, draw: impl Fn(&mut Painter, usize)) -> Result<Puppet> {
         /// Turned and moved by parts of a pixel, twice the pixels keep the edges crisp.
         const FINE: f32 = 2.0;
         let c = &gfx.compositor;
@@ -338,6 +400,7 @@ impl Puppet {
             rect(x, y, (r.right() * k).ceil() - x, (r.bottom() * k).ceil() - y)
         };
         let mut made: Vec<Layer> = vec![];
+        let (mut holders, mut whims) = (vec![], vec![]);
         for (i, l) in limbs.iter().enumerate() {
             let r = snap(l.r);
             let layer = gfx.layer()?;
@@ -347,7 +410,13 @@ impl Puppet {
             layer.visual.SetCenterPoint(v3(l.pivot.0 * k - r.x, l.pivot.1 * k - r.y))?;
             // The holder arrives, the picture in it moves: neither has to know about the other.
             let holder = c.CreateContainerVisual()?;
-            holder.Children()?.InsertAtTop(&layer.visual)?;
+            let whim = c.CreateContainerVisual()?;
+            for v in [&holder, &whim] {
+                v.SetSize(v2(r.w, r.h))?;
+                v.SetCenterPoint(v3(l.pivot.0 * k - r.x, l.pivot.1 * k - r.y))?;
+            }
+            holder.Children()?.InsertAtTop(&whim)?;
+            whim.Children()?.InsertAtTop(&layer.visual)?;
             let origin = l.on.map_or((0.0, 0.0), |o| {
                 let o = snap(limbs[o].r);
                 (o.x, o.y)
@@ -367,27 +436,26 @@ impl Puppet {
                     fade(&holder, Some(0.0), 1.0, time, l.after)?;
                 }
                 for (j, cycle) in &l.moves {
-                    let (name, by) = match j {
-                        Joint::X => (h!("Offset.X"), k),
-                        Joint::Y => (h!("Offset.Y"), k),
-                        Joint::Turn => (h!("RotationAngleInDegrees"), 1.0),
-                        Joint::Tall => (h!("Scale.Y"), 1.0),
-                        Joint::Shine => (h!("Opacity"), 1.0),
-                    };
+                    let by = if matches!(j, Joint::X | Joint::Y) { k } else { 1.0 };
                     let a = c.CreateScalarKeyFrameAnimation()?;
                     for (t, v) in cycle.keys {
                         a.InsertKeyFrameWithEasingFunction(*t, v * by, &ease)?;
                     }
                     a.SetDuration(span(Duration::from_secs_f32(cycle.secs)))?;
-                    a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
-                    layer.visual.StartAnimation(name, &a)?;
+                    match long {
+                        Some(s) => a.SetIterationCount((s / cycle.secs).ceil() as i32)?,
+                        None => a.SetIterationBehavior(AnimationIterationBehavior::Forever)?,
+                    }
+                    layer.visual.StartAnimation(name(*j), &a)?;
                 }
             } else {
                 layer.visual.SetOpacity(l.pose(0.0).opacity)?;
             }
             made.push(layer);
+            holders.push((holder, (x, y)));
+            whims.push(whim);
         }
-        Ok(Puppet { visual, limbs: made })
+        Ok(Puppet { visual, limbs: made, holders, whims, k })
     }
     /// Hold still, wherever it is just now.
     pub fn stop(&self) -> Result<()> {

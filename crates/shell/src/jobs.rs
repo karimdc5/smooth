@@ -62,6 +62,24 @@ pub enum Msg {
     Limits(Vec<Plan>, Found),
     /// What the model on this computer says.
     Answer(crate::ask::Answer),
+    /// What is to be done for the user with which question, and who waits for what came of it.
+    Deeds(u64, Vec<crate::deeds::Deed>, Sender<Vec<crate::deeds::Done>>),
+    Combed(crate::ask::Combed),
+    /// How the user likes to be answered, from which run, and which note each takes the place of.
+    Studied(u64, Vec<(String, Option<i64>)>),
+    /// How far the reading of something that was attached is.
+    Paper(u64, crate::papers::Reading),
+    /// A folder the user chose for Rogue, and how far the reading of those is.
+    Folder(String),
+    Library(crate::folders::Stand),
+    /// What he does on the screen, for which question.
+    Pilot(u64, crate::pilot::Sign),
+    /// How something is done, for the next time.
+    Way(String),
+    /// Files the user chose for the chat.
+    Papers(Vec<String>),
+    /// The keys for Rogue were pressed: the window in front, and what is selected in it.
+    Passage(isize, Option<String>),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
     Fetched(f32),
@@ -147,7 +165,7 @@ pub fn clips(link: &Link) -> Sender<()> {
             // Of several in a row only the last is still there.
             while rx.try_recv().is_ok() {}
             // What we copied ourselves is already where it belongs.
-            if os::clipboard::owner() == link.host {
+            if os::clipboard::owner() == link.host || os::clipboard::hushed() {
                 continue;
             }
             // Asked first: the program may be gone once its picture has been read.
@@ -484,6 +502,25 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
     });
 }
 
+/// Let the user choose files for the chat.
+pub fn choose_papers(link: &Link) {
+    let link = link.clone();
+    thread("papers", move || {
+        let all = crate::pick::files();
+        if !all.is_empty() {
+            link.send(Msg::Papers(all));
+        }
+    });
+}
+/// Let the user choose a folder that Rogue may search.
+pub fn choose_folder(link: &Link) {
+    let link = link.clone();
+    thread("folder", move || {
+        if let Some(f) = crate::pick::folder() {
+            link.send(Msg::Folder(f));
+        }
+    });
+}
 /// Let the user choose a picture for an app.
 pub fn choose_icon(link: &Link, id: String) {
     let link = link.clone();

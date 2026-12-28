@@ -108,6 +108,26 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
             i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
         ],
+        Menu::Brain => {
+            use smooth_core::talks::Mode;
+            let one = |m, glyph, label| i(if st.chat.talks.mode == m { g::CHECK } else { glyph }, label, Act::Brain(m));
+            vec![
+                one(Mode::Auto, g::APPS, tr("Auto: thinks longer when it has to")),
+                one(Mode::Quick, g::BOLT, tr("Quick: light on your PC, good while gaming")),
+                one(Mode::Deep, g::LAMP, tr("Think hard: slower, for difficult questions")),
+            ]
+        }
+        Menu::Screen => {
+            let mut v = vec![i(g::SCREEN, tr("Look at my screen"), Act::LookAtScreen)];
+            if !st.chat.talks.no_hands {
+                v.push(match st.chat.hands.armed {
+                    None => i(g::KEYBOARD, tr("Do something in this window"), Act::Hands(true)),
+                    Some(_) => i(g::CLOSE, tr("Leave that window alone"), Act::Hands(false)),
+                });
+            }
+            v.extend([None, i(g::SETTINGS, tr("Mouse and keyboard: settings and info"), Act::AboutHands(true))]);
+            v
+        }
         Menu::Tray(pid, key) => {
             let (glyph, label) = if st.cfg.bar.tray_pins.contains(key) { (g::UNPIN, tr("Unpin from the bar")) } else { (g::PIN, tr("Pin to the bar")) };
             let mut rows = vec![i(glyph, label, super::quick::toggle_pin(key.clone()))];

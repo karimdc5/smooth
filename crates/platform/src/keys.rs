@@ -37,6 +37,8 @@ pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
 /// Set by the shell while the window switcher is open.
 pub static SWITCHING: AtomicBool = AtomicBool::new(false);
+/// How often the hook is put in place anew, in milliseconds.
+const RENEW: u32 = 30_000;
 static THREAD: AtomicU32 = AtomicU32::new(0);
 /// When keys for a screenshot were pressed last, in milliseconds since the start of Windows; 0 for never.
 static SNIP: AtomicU64 = AtomicU64::new(0);
@@ -226,7 +228,7 @@ fn mask_key() {
     }
 }
 
-fn press(v: VIRTUAL_KEY, up: bool) -> INPUT {
+pub(crate) fn press(v: VIRTUAL_KEY, up: bool) -> INPUT {
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, dwExtraInfo: OURS, ..Default::default() } } }
 }
 /// Press Ctrl+V for the user.
@@ -235,9 +237,15 @@ pub fn paste() {
         SendInput(&[press(VK_CONTROL, false), press(VK_V, false), press(VK_V, true), press(VK_CONTROL, true)], size_of::<INPUT>() as i32);
     }
 }
+/// Press Ctrl+C for the user.
+pub fn copy() {
+    unsafe {
+        SendInput(&[press(VK_CONTROL, false), press(VK_C, false), press(VK_C, true), press(VK_CONTROL, true)], size_of::<INPUT>() as i32);
+    }
+}
 /// Is something held down that would turn Ctrl+V into something else, or Enter, which would repeat?
 pub fn busy() -> bool {
-    [VK_LWIN, VK_RWIN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_RETURN, VK_V].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
+    [VK_LWIN, VK_RWIN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_RETURN, VK_V, VK_C, VK_R].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
 }
 
 unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -292,11 +300,22 @@ pub fn start(post: Post<Key>) {
     crate::util::thread("keys", move || unsafe {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
         STATE.set((Machine::default(), Some(post)));
-        let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0);
+        let mut h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0);
+        // Windows takes a hook away without a word once it was too slow, and nobody can ask whether it is still there.
+        SetTimer(None, 0, RENEW, None);
         THREAD.store(GetCurrentThreadId(), Relaxed);
         let _ = tx.send(());
         let mut m = MSG::default();
-        while GetMessageW(&mut m, None, 0, 0).as_bool() {}
+        while GetMessageW(&mut m, None, 0, 0).as_bool() {
+            if m.message == WM_TIMER {
+                // No key is handled between the two, as that needs this very loop.
+                if let Ok(new) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0) {
+                    if let Ok(old) = std::mem::replace(&mut h, Ok(new)) {
+                        let _ = UnhookWindowsHookEx(old);
+                    }
+                }
+            }
+        }
         if let Ok(h) = h {
             let _ = UnhookWindowsHookEx(h);
         }

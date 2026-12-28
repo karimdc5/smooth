@@ -77,13 +77,18 @@ pub mod g {
     pub const TODO: char = '\u{E9D5}';
     pub const STASH: char = '\u{F0E3}';
     pub const SEND: char = '\u{E74A}';
+    pub const CORE: char = '\u{E928}';
+    pub const LAMP: char = '\u{EA80}';
+    pub const ATTACH: char = '\u{E723}';
+    pub const EDIT: char = '\u{E70F}';
+    pub const REFRESH: char = '\u{E72C}';
+    pub const PAST: char = '\u{E81C}';
     pub const BOLT: char = '\u{E945}';
     pub const SCREEN: char = '\u{E7F4}';
     pub const PLACE: char = '\u{E707}';
     pub const CAST: char = '\u{EC15}';
     pub const PICKER: char = '\u{EF3C}';
     pub const ACCESS: char = '\u{E776}';
-    pub const EDIT: char = '\u{E70F}';
     pub const KEY: char = '\u{E8D7}';
     pub const STOP: char = '\u{E71A}';
     pub const BATTERY: [char; 11] = ['\u{E850}', '\u{E851}', '\u{E852}', '\u{E853}', '\u{E854}', '\u{E855}', '\u{E856}', '\u{E857}', '\u{E858}', '\u{E859}', '\u{E83F}'];
@@ -122,6 +127,12 @@ pub struct Spot {
     pub take: Option<u64>,
     /// The sprite that gives way when this is pressed.
     pub pic: Option<String>,
+}
+
+impl Spot {
+    pub fn button(r: Rect, label: &str, glow: f32, act: Act) -> Spot {
+        Spot { r, act, alt: Act::None, label: label.into(), detail: String::new(), role: Role::Button, glow: Some(glow), value: 0.0, tip: None, drag: None, take: None, pic: None }
+    }
 }
 
 /// A picture that keeps its identity between redraws, so it can glide to its new place.
@@ -177,6 +188,9 @@ pub struct Out {
     pub wave: Option<(Rect, Color)>,
     /// Rogue in the chat, moving for as long as this is here.
     pub scene: Option<(crate::views::rogue::Scene, Rect)>,
+    pub manner: crate::views::rogue::Manner,
+    /// He is glad about it, when he is first seen.
+    pub hail: bool,
     pub thumbs: Vec<(isize, Rect)>,
     /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,
@@ -236,20 +250,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     /// Make an area clickable.
     pub fn spot(&mut self, r: Rect, label: &str, glow: f32, act: Act) -> &mut Spot {
-        self.out.spots.push(Spot {
-            r,
-            act,
-            alt: Act::None,
-            label: label.into(),
-            detail: String::new(),
-            role: Role::Button,
-            glow: Some(glow),
-            value: 0.0,
-            tip: None,
-            drag: None,
-            take: None,
-            pic: None,
-        });
+        self.out.spots.push(Spot::button(r, label, glow, act));
         self.out.spots.last_mut().unwrap()
     }
     pub fn icon_button(&mut self, r: Rect, glyph: char, label: &str, act: Act) -> &mut Spot {

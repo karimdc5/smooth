@@ -1,3 +1,14 @@
 /target/
 *.pdb
 /out/
+
+# Builds and copies of the program, backups and models stay on the computer.
+*.exe
+*.reg
+*.log
+*.gguf
+# What the program saves for its user, in case SMOOTH_HOME is in here.
+chats*.json
+/config*.toml
+/stash/
+/chat/

@@ -69,6 +69,10 @@ pub enum Menu {
     Bar,
     Power,
     Stash(u64),
+    /// Which model the chat is with.
+    Brain,
+    /// What Rogue may do with the screen.
+    Screen,
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
 }
@@ -118,6 +122,10 @@ pub enum Field {
     Clips,
     /// A question for the model on this computer.
     Ask,
+    /// Something it should know about the user.
+    Fact,
+    /// The search in earlier chats.
+    Shelf,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -203,7 +211,60 @@ pub enum Act {
     StopAnswer,
     /// Copy the answer with this number; the chat stays open.
     CopyAnswer(usize),
-    /// Forget the conversation and begin another.
+    /// Copy a piece of code out of an answer.
+    CopyPart(String),
+    /// Another answer to the last question.
+    AskAgain,
+    /// Write a question anew, or leave it as it was.
+    EditTurn(usize),
+    EditNone,
+    /// Choose files for the next question, and take one of them away again.
+    Attach,
+    /// Take a picture of the screen for the next question. Only ever by a press of the user.
+    LookAtScreen,
+    /// One of `ask::QUICK_ONES` about the selected text.
+    Quickly(usize),
+    /// Put the last answer where that text was.
+    PutBack,
+    /// Keep and remember nothing of this chat, or do.
+    Secret(bool),
+    /// Do not send what is in the field by itself.
+    NotNext,
+    Detach(usize),
+    /// The earlier conversations: the list of them, one of them, and away with one.
+    Shelf(bool),
+    /// The soul and the memory: the list of either, one to change, and away with one; or all of the soul as it was.
+    Core(Option<smooth_core::talks::Core>),
+    OldSoul,
+    /// Pick a folder that Rogue may search.
+    AddFolder,
+    /// Take the window that was in front last, for him to fill in; or leave it alone.
+    Hands(bool),
+    /// The page about that.
+    AboutHands(bool),
+    /// Whether he may use mouse and keyboard, and whether that is with the mouse.
+    MayTouch(bool),
+    MayPoint(bool),
+    AskFirst(bool),
+    /// Do the step that is shown, leave it out, or stop all of it.
+    Step,
+    SkipStep,
+    EndSteps,
+    /// Whether Rogue may look at the files on this computer.
+    MayRead(bool),
+    /// Search the earlier conversations for facts about the user, or stop that.
+    Comb,
+    /// Down to the end of the conversation.
+    ToEnd,
+    /// Take back what Rogue did with a question, or do what he only offered: which question, and which of its deeds.
+    TakeBack(usize, usize),
+    EditFact(Option<i64>),
+    DropFact(i64),
+    Resume(i64),
+    Forget(i64),
+    /// Who answers from now on.
+    Brain(smooth_core::talks::Mode),
+    /// Put this conversation away and begin another.
     NewChat,
     /// Make the chat a strip above the bar, or a window again.
     LowerChat(bool),
@@ -258,7 +319,7 @@ pub struct Hit {
     pub score: i32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Timer {
     pub total: i64,
     pub ends: Instant,
@@ -376,6 +437,8 @@ pub struct State {
     pub taskbar_pins: Vec<String>,
     /// The same pins as Windows keeps them.
     pub shortcuts: Vec<smooth_core::tasks::Shortcut>,
+    /// Another program has the keys for Rogue.
+    pub taken: bool,
     pub icons: RefCell<HashMap<String, Option<Rc<Bitmap>>>>,
     pub wanted: RefCell<HashSet<String>>,
 
@@ -450,6 +513,8 @@ pub struct State {
     pub screen_day: i64,
     pub wifi_ask: Option<String>,
     pub switch: Vec<isize>,
+    /// Those of them that run as administrator: Windows does not let us move them.
+    pub locked: Vec<isize>,
     pub monitor: isize,
     /// The main one of the screens with a bar.
     pub main: isize,
@@ -479,6 +544,7 @@ impl State {
             order: vec![],
             taskbar_pins: vec![],
             shortcuts: vec![],
+            taken: false,
             icons: Default::default(),
             wanted: Default::default(),
             track: None,
@@ -538,6 +604,7 @@ impl State {
             screen_day: 0,
             wifi_ask: None,
             switch: vec![],
+            locked: vec![],
             monitor: 0,
             main: 0,
             claude_ready: false,

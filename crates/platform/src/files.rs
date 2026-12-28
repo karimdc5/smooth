@@ -29,6 +29,14 @@ pub fn elsewhere(query: &str, max: usize) -> Vec<Hit> {
     out
 }
 
+/// Files with one of these words in them, as far as Windows has read them, the ones changed last first.
+pub fn containing(words: &[String], max: usize) -> Result<Vec<String>> {
+    let clean = words.iter().map(|w| w.replace(|c: char| !c.is_alphanumeric(), "")).filter(|w| w.chars().count() > 2);
+    let filter = clean.map(|w| format!("System.Search.Contents:{w}*")).collect::<Vec<_>>().join(" OR ");
+    let Some(home) = home().filter(|_| !filter.is_empty()) else { return Ok(vec![]) };
+    Ok(find(&home, &filter, max)?.into_iter().filter(|h| !h.folder).map(|h| h.path).collect())
+}
+
 /// What programs keep for themselves, and shortcuts to apps, which are found as apps.
 const OF_NO_USE: [&str; 2] = [r"\AppData\", r"\Start Menu\"];
 

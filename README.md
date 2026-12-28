@@ -2,6 +2,12 @@
 <h1 align="center">Smooth</h1>
 <p align="center">A shell for Windows 11: a floating bar of glass islands, and one pill that grows into whatever you need.</p>
 
+> **This is a modified version** of [Smooth by fursonek](https://github.com/fursonek/smooth), based on its version 0.5.0 and changed in
+> December 2026. It adds **Rogue**, a local AI character who lives on the bar and in a chat of his own and runs on
+> [Ollama](https://ollama.com), and also a Spotify panel, a headset battery, apps kept on every screen, and Alt+; in the
+> window switcher. It is not made or endorsed by the author of Smooth, and is under the same licence, the [GNU GPL, version 3](LICENSE).
+> The download below is the original program, without these changes: to get this version, build it yourself.
+
 ![Dark theme: quick settings, home panel and Start above the bar](docs/images/dark.jpg)
 
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
@@ -46,7 +52,8 @@ closer look and draw on it. If you do nothing, it goes away by itself, and is in
 of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. A right click on an app pins it, runs it as administrator, shows where
 its file is, or uninstalls it.
 
-**Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete to close.
+**Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete to close. Alt+; brings the chosen window
+to the screen you are on. Windows with a shield run as administrator, and Windows does not let Smooth move those.
 
 **AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
 quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at
@@ -86,6 +93,8 @@ whether each shows all open apps or only those with a window on that screen.
 
 To keep a notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.
 You can also use *Settings → Bar → Tray icons*. Pinned icons appear together while their apps are running.
+Spotify, Firefox, and a pinned Claude or Grok Bot stay there when they are closed too, and open on the screen where you click them:
+Firefox with a new window if it has none there, the others by moving over.
 Drag the group to move it. When space runs out, select the count to see the rest in quick settings.
 
 ## Your taskbar always comes back
@@ -149,6 +158,7 @@ else talks to the network only once you switch it on:
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any |
+| Local AI | when a question needs current facts, a few search words made from it, to [DuckDuckGo](https://duckduckgo.com), [Bing](https://www.bing.com) and [Google News](https://news.google.com), or [Wikipedia](https://en.wikipedia.org) if they have little; then the first pages found are read. Prices come from [Yahoo Finance](https://finance.yahoo.com), weather and world time from [Open-Meteo](https://open-meteo.com), versions of programs from [GitHub](https://github.com) and [endoflife.date](https://endoflife.date). A page you name is opened. The conversation itself and the files you attach stay here |
 
 Login codes are found by looking at notifications on your computer, and stay there. The clipboard list, pictures included, is
 a folder on your computer and nothing else. It can be switched off, and leaves out what password managers mark as private. AI plan limits come from files T3 Code and Codex keep on your computer and from the

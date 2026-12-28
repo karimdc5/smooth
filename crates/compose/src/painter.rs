@@ -34,6 +34,20 @@ pub struct TextStyle {
     pub wrap: bool,
 }
 
+/// How a part of a text looks: from where, how many UTF-16 units, and which way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Span {
+    pub at: u32,
+    pub len: u32,
+    pub look: SpanLook,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SpanLook {
+    Bold,
+    Italic,
+    Mono,
+}
+
 type Key = (u32, u16, Align, bool, bool);
 
 /// Fonts; the same for every device.
@@ -45,6 +59,10 @@ pub struct Shared {
     /// Figures of equal width, so clocks and percentages do not wobble.
     tabular: IDWriteTypography,
     widths: RefCell<Widths>,
+    /// The size of wrapped text with spans, by a hash of all that it depends on.
+    sizes: RefCell<HashMap<u64, (f32, f32)>>,
+    /// The typeface for code.
+    mono: HSTRING,
 }
 
 /// The size of a line of text, by its text, size and weight.
@@ -57,10 +75,13 @@ impl Shared {
             let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
             let tabular = dwrite.CreateTypography()?;
             tabular.AddFontFeature(DWRITE_FONT_FEATURE { nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, parameter: 1 })?;
+            let mono = HSTRING::from(if installed(&dwrite, "Cascadia Mono") { "Cascadia Mono" } else { "Consolas" });
             Ok(Self {
                 dwrite,
                 tabular,
                 widths: Default::default(),
+                sizes: Default::default(),
+                mono,
                 formats: Default::default(),
                 family: RefCell::new(("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into())),
                 round: factory.cast::<ID2D1Factory>()?.CreateStrokeStyle(&cap, None)?,
@@ -73,13 +94,47 @@ impl Shared {
         *self.family.borrow_mut() = if sys { ("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into()) } else { (name.into(), name.into()) };
         self.formats.borrow_mut().clear();
         self.widths.borrow_mut().clear();
+        self.sizes.borrow_mut().clear();
     }
     pub fn has_family(&self, name: &str) -> bool {
-        unsafe {
-            let mut c = None;
-            let (mut i, mut ok) = (0, BOOL(0));
-            self.dwrite.GetSystemFontCollection(&mut c, false).is_ok() && c.is_some_and(|c: IDWriteFontCollection| c.FindFamilyName(&HSTRING::from(name), &mut i, &mut ok).is_ok()) && ok.as_bool()
+        installed(&self.dwrite, name)
+    }
+    fn rich(&self, text: &str, spans: &[Span], size: f32, weight: u16, wrap: f32) -> Result<IDWriteTextLayout> {
+        let l = self.layout(text, size, weight, Some(wrap))?;
+        for s in spans {
+            let r = DWRITE_TEXT_RANGE { startPosition: s.at, length: s.len };
+            unsafe {
+                match s.look {
+                    SpanLook::Bold => l.SetFontWeight(DWRITE_FONT_WEIGHT(650.max(weight as i32)), r)?,
+                    SpanLook::Italic => l.SetFontStyle(DWRITE_FONT_STYLE_ITALIC, r)?,
+                    SpanLook::Mono => {
+                        l.SetFontFamilyName(&self.mono, r)?;
+                        // It runs larger than the others.
+                        l.SetFontSize(size * 0.93, r)?;
+                    }
+                }
+            }
         }
+        Ok(l)
+    }
+    /// Width and height of wrapped text in which some parts look different.
+    pub fn measure_rich(&self, text: &str, spans: &[Span], size: f32, weight: u16, wrap: f32) -> (f32, f32) {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut h = DefaultHasher::new();
+        (text, spans, size.to_bits(), weight, wrap.to_bits()).hash(&mut h);
+        let key = h.finish();
+        if let Some(m) = self.sizes.borrow().get(&key) {
+            return *m;
+        }
+        let mut m = DWRITE_TEXT_METRICS::default();
+        let Ok(()) = self.rich(text, spans, size, weight, wrap).and_then(|l| unsafe { l.GetMetrics(&mut m) }) else { return (0.0, 0.0) };
+        let out = (m.widthIncludingTrailingWhitespace, m.height);
+        let mut s = self.sizes.borrow_mut();
+        if s.len() > 4000 {
+            s.clear();
+        }
+        s.insert(key, out);
+        out
     }
     fn format(&self, size: f32, weight: u16, align: Align, wrap: bool, icon: bool) -> Result<IDWriteTextFormat> {
         let key = ((size * 100.0) as u32, weight, align, wrap, icon);
@@ -121,20 +176,40 @@ impl Shared {
     }
     /// Width and height of one line, or of a wrapped paragraph.
     pub fn measure(&self, text: &str, size: f32, weight: u16, wrap: Option<f32>) -> (f32, f32) {
+        if let Some(w) = wrap {
+            return self.measure_wrapped(text, size, weight, w);
+        }
         let key = (text.to_string(), (size * 100.0) as u32, weight);
-        if let Some(m) = self.widths.borrow().get(&key).filter(|_| wrap.is_none()) {
+        if let Some(m) = self.widths.borrow().get(&key) {
             return *m;
         }
         let mut m = DWRITE_TEXT_METRICS::default();
-        let Ok(()) = self.layout(text, size, weight, wrap).and_then(|l| unsafe { l.GetMetrics(&mut m) }) else { return (0.0, 0.0) };
+        let Ok(()) = self.layout(text, size, weight, None).and_then(|l| unsafe { l.GetMetrics(&mut m) }) else { return (0.0, 0.0) };
         let out = (m.widthIncludingTrailingWhitespace, m.height);
-        if wrap.is_none() {
-            let mut w = self.widths.borrow_mut();
-            if w.len() > 2000 {
-                w.clear();
-            }
-            w.insert(key, out);
+        let mut w = self.widths.borrow_mut();
+        if w.len() > 2000 {
+            w.clear();
         }
+        w.insert(key, out);
+        out
+    }
+    /// A conversation measures the same paragraphs with every word that is added to it.
+    fn measure_wrapped(&self, text: &str, size: f32, weight: u16, wrap: f32) -> (f32, f32) {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut h = DefaultHasher::new();
+        ("plain", text, size.to_bits(), weight, wrap.to_bits()).hash(&mut h);
+        let key = h.finish();
+        if let Some(m) = self.sizes.borrow().get(&key) {
+            return *m;
+        }
+        let mut m = DWRITE_TEXT_METRICS::default();
+        let Ok(()) = self.layout(text, size, weight, Some(wrap)).and_then(|l| unsafe { l.GetMetrics(&mut m) }) else { return (0.0, 0.0) };
+        let out = (m.widthIncludingTrailingWhitespace, m.height);
+        let mut s = self.sizes.borrow_mut();
+        if s.len() > 4000 {
+            s.clear();
+        }
+        s.insert(key, out);
         out
     }
     /// Which character is at `x`.
@@ -154,6 +229,14 @@ impl Shared {
                 })
                 .count()
         }
+    }
+}
+
+fn installed(dwrite: &IDWriteFactory, name: &str) -> bool {
+    unsafe {
+        let mut c = None;
+        let (mut i, mut ok) = (0, BOOL(0));
+        dwrite.GetSystemFontCollection(&mut c, false).is_ok() && c.is_some_and(|c: IDWriteFontCollection| c.FindFamilyName(&HSTRING::from(name), &mut i, &mut ok).is_ok()) && ok.as_bool()
     }
 }
 
@@ -502,6 +585,15 @@ impl<'a> Painter<'a> {
             let _ = l.SetTypography(&sh.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: utf.len() as u32 });
             self.dc.DrawTextLayout(v2(a.x, a.y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
+    }
+    /// Wrapped text in which some parts look different, from the top of `a`.
+    pub fn rich(&self, s: &str, spans: &[Span], a: Rect, size: f32, weight: u16, color: Color) {
+        if s.is_empty() || a.w <= 0.0 || !self.sees(a) {
+            return;
+        }
+        let Some(b) = self.brush(color) else { return };
+        let Ok(l) = self.gfx.shared.rich(s, spans, size, weight, a.w) else { return };
+        unsafe { self.dc.DrawTextLayout(v2(a.x, a.y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) };
     }
     pub fn measure(&self, s: &str, size: f32, weight: u16) -> f32 {
         self.gfx.shared.measure(s, size, weight, None).0

@@ -1,6 +1,7 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
 pub mod clips;
+pub mod gem;
 pub mod home;
 pub mod local;
 pub mod menu;
@@ -160,7 +161,7 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
         What::Spotify => ("spotify".into(), spotify::words_of(st)),
         // A conversation grows in place; only the strip is another panel.
-        What::Widget(I::LocalAi) => (format!("local{}", st.chat.lowered), String::new()),
+        What::Widget(I::LocalAi) => (format!("local{}", st.chat.lowered), format!("{}{:?}", st.chat.shelf, st.chat.core)),
         w => (format!("{w:?}"), String::new()),
     };
     Key { shell, content }

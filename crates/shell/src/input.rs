@@ -70,12 +70,18 @@ impl App {
                     }
                 }
             }
-            Ev::Press(h, b, x, y) => self.press(h, b, x, y),
+            Ev::Press(h, b, x, y) => {
+                self.stir();
+                self.press(h, b, x, y)
+            }
             Ev::Release(h, b, x, y) => self.release(h, b, x, y),
             // Letting go ourselves also reports this, perhaps after the next press.
             Ev::Lost if !win::captured() => self.let_go(),
             Ev::Wheel(h, d, x, y) => self.wheel(h, d, x, y),
-            Ev::Key(k) => self.key_down(k),
+            Ev::Key(k) => {
+                self.stir();
+                self.key_down(k)
+            }
             Ev::Char(c) => self.typed(c),
             _ => {}
         }
@@ -648,7 +654,7 @@ impl App {
         }
         self.volume_shown();
     }
-    fn volume_shown(&mut self) {
+    pub fn volume_shown(&mut self) {
         self.st.volume_until = Some(Instant::now() + Duration::from_millis(1500));
         self.dirty |= topic::SOUND | topic::PILL;
     }
@@ -660,7 +666,11 @@ impl App {
         match self.panel()? {
             What::Start => Some(Field::Search),
             What::Clips => Some(Field::Clips),
-            What::Widget(Island::LocalAi) if !self.st.chat.lowered => Some(Field::Ask),
+            What::Widget(Island::LocalAi) if !self.st.chat.lowered => Some(match &self.st.chat {
+                k if k.core.is_some() => Field::Fact,
+                k if k.shelf => Field::Shelf,
+                _ => Field::Ask,
+            }),
             _ => None,
         }
     }
@@ -686,6 +696,24 @@ impl App {
     /// Typing into a field; `true` when it changed the text.
     fn edit_key(&mut self, f: Field, k: VIRTUAL_KEY, ctrl: bool, shift: bool) -> bool {
         let host = self.link_host();
+        if f == Field::Ask && k == VK_V && ctrl {
+            use crate::papers::Take;
+            // Too long to be read in one line, let alone changed there.
+            let long = |t: &str| t.chars().count() > 1000 || t.trim().lines().count() > 6;
+            match clipboard::read(host) {
+                Some(clipboard::Clip::Files(all)) => all.into_iter().for_each(|p| self.attach(Take::File(p))),
+                Some(clipboard::Clip::Png(b)) => self.attach(Take::Png(b)),
+                Some(clipboard::Clip::Image(p)) => self.attach(Take::Picture(p)),
+                Some(clipboard::Clip::Text(t)) if long(&t) => self.attach(Take::Text(t)),
+                Some(clipboard::Clip::Text(t)) => {
+                    self.st.drafts.entry(f).or_default().insert(&t);
+                    self.dirty |= topic::EDIT;
+                    return true;
+                }
+                None => {}
+            }
+            return false;
+        }
         let t = self.st.drafts.entry(f).or_default();
         let before = t.text.clone();
         match k {
@@ -761,7 +789,7 @@ impl App {
             VK_ESCAPE if menu => return self.close_menu(),
             VK_ESCAPE => {
                 match self.st.field {
-                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {
+                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Shelf) => {
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
                         self.edited(f);
@@ -771,6 +799,10 @@ impl App {
                         self.forget_password();
                         self.dirty |= topic::VIEW;
                     }
+                    _ if self.chatting() && self.st.chat.changing.is_some() => self.act(Act::EditFact(None), self.keyboard()),
+                    _ if self.chatting() && self.st.chat.core.is_some() => self.act(Act::Core(None), self.keyboard()),
+                    _ if self.chatting() && self.st.chat.shelf => self.act(Act::Shelf(false), self.keyboard()),
+                    _ if self.chatting() && self.st.chat.editing.is_some() => self.act(Act::EditNone, self.keyboard()),
                     _ => self.close(true),
                 }
                 return;
@@ -1034,6 +1066,8 @@ impl App {
                     self.windows();
                     self.switch_all = self.st.wins.iter().map(|w| w.hwnd).collect();
                     self.st.switch = self.switch_all.clone();
+                    let free = wins::elevated(std::process::id());
+                    self.st.locked = self.st.wins.iter().filter(|w| !free && wins::elevated(w.pid)).map(|w| w.hwnd).collect();
                     self.st.selected = 0;
                     self.st.drafts.remove(&Field::Filter);
                     // A quick press switches at once, without showing anything.
@@ -1181,7 +1215,13 @@ impl App {
     }
     pub fn dropped(&mut self, _h: isize, files: Vec<String>, text: Option<String>) {
         use smooth_core::stash::StashKind;
-        if !files.is_empty() {
+        if self.chatting() && !self.st.chat.lowered {
+            // What is dropped while the chat is open is something to talk about.
+            files.into_iter().for_each(|p| self.attach(crate::papers::Take::File(p)));
+            if let Some(t) = text.filter(|t| !t.trim().is_empty()) {
+                self.attach(crate::papers::Take::Text(t));
+            }
+        } else if !files.is_empty() {
             self.keep(StashKind::Files(files));
         } else if let Some(t) = text.filter(|t| !t.trim().is_empty()) {
             self.keep(StashKind::Text(t));

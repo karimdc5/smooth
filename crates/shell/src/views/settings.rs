@@ -333,6 +333,12 @@ fn rows(l: &mut List, p: Page) {
                 cfg.general.clips_key,
                 |c| c.general.clips_key ^= true,
             );
+            l.toggle(
+                "Ctrl+Alt+R",
+                if st.taken { tr("Another program already uses these keys") } else { tr("Opens Rogue, and brings along the text you selected") },
+                cfg.general.rogue_key,
+                |c| c.general.rogue_key ^= true,
+            );
             l.section(tr("All shortcuts"));
             for (k, t) in [
                 ("Win", tr("Start and search")),
@@ -341,6 +347,7 @@ fn rows(l: &mut List, p: Page) {
                 ("Win + A", tr("Quick settings")),
                 ("Win + B", tr("Apps in the background")),
                 ("Win + V", tr("What you copied")),
+                ("Ctrl + Alt + R", tr("Rogue, with the text you selected")),
                 ("Alt + Tab", tr("Switch windows")),
                 ("Ctrl + ↵", tr("Open a result as administrator")),
                 ("Esc", tr("Close")),

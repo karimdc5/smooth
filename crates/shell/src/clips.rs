@@ -228,7 +228,7 @@ impl App {
     /// Put it on the clipboard, if it is still there.
     fn put(&mut self, k: &StashKind) -> bool {
         // Automatic checks leave the user's clipboard alone.
-        if self.run.hands_off {
+        if self.run.still() {
             return true;
         }
         let clip = match k {
@@ -255,17 +255,23 @@ impl App {
     /// Copy it, go back to the window the user was in, and press Ctrl+V there.
     pub fn paste(&mut self, id: u64) {
         let Some(k) = self.st.stash.get(id).map(|i| i.kind.clone()) else { return };
-        let to = self.before();
+        if !self.paste_into(self.before(), k) {
+            self.copy_item(id);
+        }
+    }
+    /// Returns whether it is on its way; if not, it is only copied when it is an answer of Rogue.
+    pub fn paste_into(&mut self, to: isize, k: StashKind) -> bool {
         // Windows does not pass keys on to a program that may do more than we may.
         let blocked = to == 0 || !wins::exists(to) || wins::is_shell(wins::pid(util::hwnd(to))) || wins::elevated(wins::pid(util::hwnd(to))) && !wins::elevated(std::process::id());
-        if blocked || self.run.hands_off {
-            return self.copy_item(id);
+        if blocked || self.run.still() {
+            return false;
         }
         // Moving up is for when nobody is looking any more.
         self.close(false);
         self.keep(k.clone());
         self.pasting = Some(Pasting { what: Some(k), to, since: Instant::now(), there: None });
         self.later(Tick::Paste, 0);
+        true
     }
     /// The next step on the way. It waits for the keys that chose it to be released: an Enter that is
     /// still down would repeat in the other window, and in a chat that sends the message.

@@ -70,6 +70,9 @@ pub fn run(args: &[String]) -> Result<()> {
             eprintln!("unknown view: {name}");
             std::process::exit(2);
         };
+        if let Some(n) = val("turns").and_then(|n| n.parse::<usize>().ok()) {
+            return pace(&gfx, &mut st, &list, scale, n);
+        }
         let out = args.get(1).cloned().unwrap_or("out.png".into());
         // The first pass finds out which pictures are needed.
         for _ in 0..2 {
@@ -112,19 +115,103 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Start
         }
         "code" => What::Code,
-        "ask" | "ask-busy" | "ask-answer" | "ask-long" | "ask-turns" | "ask-failed" | "ask-lowered" => {
+        "ask" | "ask-busy" | "ask-answer" | "ask-long" | "ask-turns" | "ask-failed" | "ask-lowered" | "ask-rich" | "ask-files" | "ask-tray" | "ask-loading" | "ask-shelf" | "ask-facts" | "ask-facts-none" | "ask-style" | "ask-style-none" | "ask-folders" | "ask-folders-none" | "ask-hands" | "ask-hands-own" | "ask-hands-armed" | "ask-hands-done" | "ask-hands-about" | "ask-from-files" | "ask-soul" | "ask-soul-changed" | "ask-noted" | "ask-did" | "ask-picked" | "ask-swap" => {
             let blue = "Air scatters blue light more strongly than red, so blue reaches your eyes from every direction.";
-            let turn = |question: &str, answer: &str| crate::ask::Turn { question: question.into(), answer: answer.into(), failed: None };
-            st.chat = crate::ask::Chat { turn: 1, busy: name == "ask-busy", lowered: name == "ask-lowered", ..Default::default() };
+            use crate::ask::Turn;
+            use smooth_core::talks::{Kind, Paper};
+            let paper = |name: &str, kind, pages| Paper { name: name.into(), kind, pages, read: pages, ..Default::default() };
+            let turn = |question: &str, answer: &str| crate::ask::Turn { question: question.into(), answer: answer.into(), ..Default::default() };
+            st.chat = crate::ask::Chat { turn: 1, busy: matches!(name, "ask-busy" | "ask-loading"), lowered: name == "ask-lowered", ..Default::default() };
             st.field = Some(Field::Ask).filter(|_| !st.chat.lowered);
             st.chat.turns = match name {
-                "ask" => vec![],
+                "ask" | "ask-picked" => vec![],
+                "ask-swap" => vec![Turn { papers: vec![paper("“we recieved you're order and will shipp it…”", Kind::Text, 0)], by: "Qwen4 35B".into(), ..turn(crate::ask::QUICK_ONES[1].1, "We received your order and will ship it on Monday. Sorry for the delay.") }],
                 "ask-long" => vec![turn("Why is the sky blue?", &[blue; 9].join("\n\n")), turn("And at sunset?", "The light comes a longer way. The blue is gone by then, so you get the red.")],
                 "ask-turns" => vec![turn("Is it going to rain?", "No idea. I have no internet, look out of the window."), turn("Is 0.1 + 0.2 equal to 0.3?", "Not in floating point. Compare with a tolerance."), turn("Is my code good?", "It compiles. That is all I can say for it."), turn("Rude.", "Accurate.")],
                 "ask-failed" => vec![crate::ask::Turn { failed: Some(tr("Ollama is not running").into()), ..turn("Why is the sky blue?", "") }],
+                "ask-rich" => vec![Turn { links: vec![("Rust 1.101".into(), "https://blog.rust-lang.org/x".into()), ("Docs".into(), "https://doc.rust-lang.org/std".into())], ..turn("Compare them and show me how", "They differ in **two things**: speed and `safety`.\n\n## The short version\n1. Rust checks at *compile time*.\n2. Go checks while it runs, and has a garbage collector that you never think about until you do.\n   - It is fast enough.\n\n| | Rust | Go |\n|---|---|---|\n| Speed | best | good, for nearly everything one writes |\n| Learning | weeks | days |\n\n```rust\nfn main() {\n    let all: Vec<u32> = (1..=10).filter(|n| n % 2 == 0).collect();\n    println!(\"{all:?}\");\n}\n```\n> Pick what your team knows.") }],
+                "ask-files" => vec![Turn { papers: vec![paper("lease.pdf", Kind::Pdf, 12), paper("Picture", Kind::Picture, 0)], ..turn("How much is the deposit?", "**2,200 dollars**, on page 2. It comes back within 21 days.") }],
+                "ask-from-files" => vec![Turn { links: vec![("lease 2026.pdf".into(), r"C:\x\Papers\lease 2026.pdf".into()), ("costs.xlsx".into(), r"C:\x\Papers\costs.xlsx".into())], ..turn("when does my lease end and what do i pay", "It ends on **31 August 2027**, says lease 2026.pdf. You pay 900 a month, and costs.xlsx agrees for once.") }],
+                "ask-loading" => vec![turn("Why is the sky blue?", "")],
                 "ask-busy" => vec![turn("Why is the sky blue?", blue), turn("And at sunset?", "")],
+                "ask-did" => vec![turn("set a timer for 10 min, put milk on my list and close spotify", "Ten minutes on the clock, milk is on the list. Spotify is still breathing, press the button if you mean it."), turn("remind me to call the bank at 5", "Five o'clock, the bank. The bar will nag you, so I don't have to.")],
+                "ask-noted" => vec![turn("My dog Rex ate my homework, any tips?", "Rex has taste. Print it again, and keep this copy above dog height.")],
                 _ => vec![turn("Why is the sky blue?", blue)],
             };
+            if name == "ask-loading" {
+                st.chat.doing = crate::ask::Doing::Loading;
+            }
+            if name == "ask-tray" {
+                use crate::papers::{Held, Reading};
+                let held = |name: &str, state| Held { id: 0, name: name.into(), state };
+                st.chat.tray = vec![held("a very long name of a lease.pdf", Reading::Done(paper("", Kind::Pdf, 12))), held("scan.pdf", Reading::Now(3, 40)), held("movie.mkv", Reading::Failed(tr("Rogue cannot read this kind of file").into()))];
+                st.chat.editing = Some(0);
+            }
+            if name == "ask-picked" {
+                st.chat.tray = vec![crate::papers::Held { id: 7, name: "“we recieved you're order and will shipp it…”".into(), state: crate::papers::Reading::Done(paper("", Kind::Text, 0)) }];
+                st.chat.picked = Some((7, 1));
+            }
+            if name == "ask-swap" {
+                st.chat.back = Some((1, 1));
+            }
+            if name == "ask-did" {
+                use crate::deeds::Back;
+                use crate::ui::g;
+                st.chat.turns[0].did = vec![(g::TIMER, "Timer 10m".into()), (g::CHECK, "To-do: Milk".into()), (g::CLOSE, "Spotify".into())];
+                st.chat.turns[1].did = vec![(g::BELL, "Call the bank, 5:00 PM".into())];
+                st.chat.undo = vec![(0, 0, Back::Timer(None)), (0, 2, Back::Close("x".into())), (1, 0, Back::Timer(None))];
+            }
+            if name == "ask-noted" {
+                st.chat.turns[0].noted = vec![(true, "Has a dog named Rex".into())];
+            }
+            if name.starts_with("ask-soul") {
+                (st.chat.core, st.field) = (Some(smooth_core::talks::Core::Soul), Some(Field::Fact));
+                if name == "ask-soul-changed" {
+                    (2..9).for_each(|i| st.chat.talks.erase(smooth_core::talks::Core::Soul, i));
+                    st.chat.changing = Some(1);
+                }
+            }
+            if name.starts_with("ask-style") {
+                (st.chat.core, st.field) = (Some(smooth_core::talks::Core::Style), Some(Field::Fact));
+                for f in ["Likes to be teased back", "Says 'whats good' when they want the top headlines", "Wants the command first and the explanation only when asked"].iter().filter(|_| name == "ask-style") {
+                    st.chat.talks.pick_up(f, None);
+                }
+            }
+            if name.starts_with("ask-hands") {
+                let k = &mut st.chat;
+                let title = "Bluebird Bakery Hiring — Firefox".to_string();
+                k.hands = crate::hands::Hands { busy: true, title: title.clone(), line: "Typing your name".into(), ..Default::default() };
+                match name {
+                    "ask-hands-own" => k.hands.ask = Some(("Press “Send message”?".into(), "I have worked with customers for five years, first behind the counter of a cafe and then in a bookshop, and I would like to do that among bread. I can start right away and Sundays are fine with me.".into())),
+                    "ask-hands-done" => k.hands.ask = Some(("Press “Delete”?".into(), String::new())),
+                    "ask-hands-armed" => k.hands = crate::hands::Hands { armed: Some((1, title)), ..Default::default() },
+                    "ask-hands-about" => (k.about_hands, k.hands) = (true, Default::default()),
+                    _ => {}
+                }
+            }
+            if name.starts_with("ask-folders") {
+                st.chat.core = Some(smooth_core::talks::Core::Files);
+                st.field = None;
+                if name == "ask-folders" {
+                    st.chat.talks.spared = vec![r"C:\x\Documents\Diary".into(), r"D:\Work".into()];
+                    st.chat.library = crate::folders::Stand { busy: false, known: 18240 };
+                }
+            }
+            if name.starts_with("ask-facts") {
+                (st.chat.core, st.field) = (Some(smooth_core::talks::Core::Memory), Some(Field::Fact));
+                for f in ["Lives in Oslo", "Has a dog named Rex", "Wants short answers without a lot of explaining, and code in Rust unless something else is named", "Plays on a 1440p monitor"].iter().filter(|_| name == "ask-facts") {
+                    st.chat.talks.learn(f, None);
+                }
+                st.chat.doomed = Some(2);
+                st.chat.talks.all = vec![smooth_core::talks::Talk { id: 1, turns: vec![turn("Why?", blue)], ..Default::default() }];
+            }
+            if name == "ask-shelf" {
+                st.chat.shelf = true;
+                st.field = None;
+                let talk = |id, q: &str, a: &str| smooth_core::talks::Talk { id, when: smooth_platform::util::now() - id * 7000, turns: vec![turn(q, a)], ..Default::default() };
+                st.chat.talks.all = vec![talk(1, "Why is the sky blue?", blue), talk(2, "How much is the deposit in my lease, and when do I get it back?", "**2,200 dollars**."), talk(30, "Rename all pictures by date", "PowerShell, run it inside the folder.")];
+                st.chat.doomed = Some(2);
+            }
             st.chat.asked = st.chat.turns.len();
             What::Widget(Island::LocalAi)
         }
@@ -252,6 +339,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
         "menu" => What::Menu(Menu::App("Notes".into())),
+        "menu-screen" => What::Menu(Menu::Screen),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
@@ -566,6 +654,32 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
 /// The island that shows more while the panel above it is open.
 fn below(w: &What) -> Option<What> {
     matches!(w, What::Widget(Island::LocalAi)).then_some(What::Island(Island::LocalAi))
+}
+/// How long the words of an answer take to be painted while it grows, in a conversation of so many turns.
+fn pace(gfx: &Rc<Gfx>, st: &mut State, list: &[What], scale: f32, turns: usize) -> Result<()> {
+    let Some(what) = list.first() else { return Ok(()) };
+    let line = "They differ in **two things**: speed and `safety`. The rest is a matter of taste, and of who has to read it later. ";
+    let one = |i: usize| crate::ask::Turn { question: format!("Question number {i}, which goes on for a line or two so that it has to be wrapped"), answer: format!("## Part {i}\n{}\n\n- one\n- two\n\n{}", line.repeat(4), line.repeat(3)), ..Default::default() };
+    st.chat.turns = (0..turns).map(one).collect();
+    st.chat.busy = true;
+    let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let layer = gfx.layer()?;
+    let (mut all, w) = (vec![], 460.0);
+    for i in 0..120 {
+        let t = st.chat.turns.last_mut().unwrap();
+        t.answer += line.get(i % 10 * 8..i % 10 * 8 + 8).unwrap_or(" more ");
+        let since = std::time::Instant::now();
+        // The chrome, and the strips that are in view: two or three.
+        layer.paint(w, 640.0, scale, |p| views::draw(&mut Ui::new(p, st, ctx), what))?;
+        let chrome = since.elapsed();
+        for s in 0..3 {
+            layer.paint(w, 480.0, scale, |p| p.inner(rect(0.0, -480.0 * s as f32, w, 1e5), |p| views::body(&mut Ui::new(p, st, ctx), what)))?;
+        }
+        all.push((since.elapsed().as_secs_f32() * 1000.0, chrome.as_secs_f32() * 1000.0));
+    }
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    println!("{turns} turns: {:.1} ms mostly, {:.1} ms at worst; the frame around it {:.1} ms", all[60].0, all[119].0, all[60].1);
+    Ok(())
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;

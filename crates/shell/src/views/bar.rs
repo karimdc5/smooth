@@ -1,4 +1,6 @@
 //! The bar: the islands and the pill at rest.
+use super::gem;
+use crate::here::{self, Kept};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
@@ -244,39 +246,49 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
     }
 }
 
-fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
-    st.cfg.bar.tray_pins.iter().filter_map(|key| st.tray.iter().position(|t| t.available() && t.pin_key == *key))
+/// What stands with the tray icons.
+enum Pinned {
+    /// An icon of a running program, by its number.
+    Tray(usize),
+    /// An app that keeps its place even when it is not running.
+    App(&'static Kept),
+}
+fn pinned(st: &State) -> Vec<Pinned> {
+    let pins = &st.cfg.bar.tray_pins;
+    let mut v: Vec<_> = here::ALWAYS.into_iter().filter(|k| k.on_bar(pins)).map(Pinned::App).collect();
+    v.extend(pins.iter().filter_map(|key| {
+        let icon = st.tray.iter().position(|t| t.available() && t.pin_key == *key);
+        icon.map(Pinned::Tray).or_else(|| here::of_tray(key).map(Pinned::App))
+    }));
+    v
 }
 
-/// Spotify stays on the bar with the pinned tray icons, even when it has no tray icon of its own.
-pub const SPOTIFY_OFF: &str = "spotify:off";
-pub const SPOTIFY_APP: &str = "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify";
-
-pub fn spotify_on_bar(st: &State) -> bool {
-    !st.cfg.bar.tray_pins.iter().any(|k| k == SPOTIFY_OFF)
-}
-
-fn spotify_icon(ui: &mut Ui, r: Rect) {
+fn kept_icon(ui: &mut Ui, k: &Kept, r: Rect) {
     let q = r.center(32.0, 32.0);
-    let s = ui.spot(q, "Spotify", 11.0, Act::App(SPOTIFY_APP.into()));
-    s.tip = Some("Spotify".into());
-    ui.picture(&IconRef::App(SPOTIFY_APP.into()), q.center(16.0, 16.0));
+    let s = ui.spot(q, k.name, 11.0, Act::App(k.id.into()));
+    s.tip = Some(k.name.into());
+    gem::set(ui, q, gem::APP, k.tint, |ui, r| ui.picture(&IconRef::App(k.id.into()), r));
+}
+fn running_icon(ui: &mut Ui, i: usize, r: Rect) {
+    let q = r.center(32.0, 32.0);
+    super::quick::tray_spot(ui, i, q);
+    let tint = here::of_tray(&ui.st.tray[i].pin_key).map_or(gem::CLEAR, |k| k.tint);
+    gem::set(ui, q, gem::TRAY, tint, |ui, r| ui.picture(&IconRef::File(format!("tray:{i}")), r));
 }
 
 fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
-    let pins: Vec<_> = pinned_tray(st).collect();
-    let spotify = spotify_on_bar(st);
-    if pins.is_empty() && !spotify {
+    let pins = pinned(st);
+    if pins.is_empty() {
         return;
     }
-    let slots = ((ctx.w * 0.18 / 32.0) as usize).max(2);
+    let slots = ((ctx.w * 0.18 / 32.0) as usize).max(4);
     let visible = if pins.len() > slots { slots - 1 } else { pins.len() };
     f.gap(5.0);
-    if spotify {
-        f.add(32.0, |ui, r| spotify_icon(ui, r));
-    }
-    for &i in &pins[..visible] {
-        f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0, 32.0)));
+    for p in &pins[..visible] {
+        f.add(32.0, |ui, r| match p {
+            Pinned::Tray(i) => running_icon(ui, *i, r),
+            Pinned::App(k) => kept_icon(ui, k, r),
+        });
     }
     if visible < pins.len() {
         f.add(36.0, |ui, r| {

@@ -224,6 +224,10 @@ impl Motion {
     pub fn swing(&self) -> Option<Spring> {
         self.spring(13.0, 0.5)
     }
+    /// Things may also move for the fun of it.
+    pub fn lively(&self) -> bool {
+        !self.reduced && self.style != Style::Calm
+    }
     /// One hop of an icon, from the ground to the ground.
     pub fn hop(&self) -> Duration {
         if self.style == Style::Calm {

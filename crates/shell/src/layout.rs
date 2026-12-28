@@ -130,6 +130,8 @@ mod tests {
     fn tray_only_takes_space_for_visible_pins() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        // Without the apps that are always there.
+        st.cfg.bar.tray_pins.extend(crate::here::ALWAYS.iter().filter_map(|k| k.off).map(String::from));
         let original = islands(&st, &sh, &mut ctx, None);
         st.cfg.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(islands(&st, &sh, &mut ctx, None), original);

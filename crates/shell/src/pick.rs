@@ -25,6 +25,36 @@ pub fn file() -> Option<String> {
     }
 }
 
+/// Files that can be read, one or several. Blocks as well.
+pub fn files() -> Vec<String> {
+    let choose = || unsafe {
+        CoUninitialize();
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL)?;
+        let (name, known) = (HSTRING::from(tr("Files Rogue can read")), HSTRING::from(crate::papers::KNOWN));
+        let (every, all) = (HSTRING::from(tr("All files")), HSTRING::from("*.*"));
+        let filter = |n: &HSTRING, s: &HSTRING| COMDLG_FILTERSPEC { pszName: PCWSTR(n.as_ptr()), pszSpec: PCWSTR(s.as_ptr()) };
+        d.SetFileTypes(&[filter(&name, &known), filter(&every, &all)])?;
+        d.SetOptions(d.GetOptions()? | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST)?;
+        d.Show(None)?;
+        let r = d.GetResults()?;
+        (0..r.GetCount()?).map(|i| Ok(smooth_platform::util::take(r.GetItemAt(i)?.GetDisplayName(SIGDN_FILESYSPATH)?))).collect::<Result<Vec<String>>>()
+    };
+    choose().unwrap_or_default()
+}
+
+/// A folder. Blocks as well.
+pub fn folder() -> Option<String> {
+    unsafe {
+        CoUninitialize();
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL).ok()?;
+        d.SetOptions(d.GetOptions().ok()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST).ok()?;
+        d.Show(None).ok()?;
+        d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)
+    }
+}
+
 /// Where the pointer is while a colour is being picked: x above, y below.
 static AT: AtomicI64 = AtomicI64::new(0);
 static STATE: AtomicU8 = AtomicU8::new(IDLE);

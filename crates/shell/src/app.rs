@@ -8,6 +8,7 @@ use crate::surface::{Place, Poke, LEAP};
 use crate::update::Answer;
 use crate::views::topic;
 use crate::win::{self, Call, Ev};
+use crate::ask::Nap;
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
@@ -48,6 +49,8 @@ pub enum Tick {
     Windows,
     /// This window has arrived on another screen.
     Brought(isize),
+    /// Nobody has said anything to Rogue for a while.
+    Doze,
     /// Is anything covering a screen?
     Look,
     Cover,
@@ -113,6 +116,7 @@ pub struct Unsaved {
     pub own: bool,
     pub stash: bool,
     pub screen: bool,
+    pub talks: bool,
 }
 
 /// Something is being started. Until its window comes, the keyboard stays where it was, and that may be
@@ -145,8 +149,17 @@ pub struct Run {
     pub trial: bool,
     /// Never take the keyboard; for automatic checks.
     pub hands_off: bool,
+    /// But do press keys and use the clipboard, for a check in windows of its own.
+    pub fingers: bool,
     /// Only on these screens: the first is bit 0. None of them means whatever the settings say.
     pub screens: u32,
+}
+
+impl Run {
+    /// Leaves the keyboard and the clipboard to the user.
+    pub fn still(&self) -> bool {
+        self.hands_off && !self.fingers
+    }
 }
 
 pub struct App {
@@ -208,6 +221,8 @@ pub struct App {
     pub tray_click: Option<(usize, Instant)>,
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
+    /// The window that will open on the screen its app was clicked on.
+    pub coming: Option<crate::here::Coming>,
     pub switch_all: Vec<isize>,
     // What was copied; see `clips`.
     pub pasting: Option<crate::clips::Pasting>,
@@ -258,6 +273,10 @@ impl App {
         st.own = store::load(&file("events.json"));
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
+        st.chat.talks = store::load(&file("chats.json"));
+        if !run.trial && !run.hands_off {
+            crate::papers::sweep(&st.chat.talks);
+        }
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
@@ -315,6 +334,7 @@ impl App {
             failed: 0,
             tray_click: None,
             starting: vec![],
+            coming: None,
             switch_all: vec![],
             pasting: None,
             flight: None,
@@ -542,7 +562,8 @@ impl App {
     fn tick(&mut self, t: Tick) {
         match t {
             Tick::Minute => {
-                self.st.now = util::local_now();
+                let was = std::mem::replace(&mut self.st.now, util::local_now());
+                self.remind(was);
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
                 self.screen_time();
@@ -583,6 +604,7 @@ impl App {
                 self.shot_expires();
                 self.dirty |= topic::PILL | topic::NOTES;
             }
+            Tick::Doze => self.doze(),
             Tick::Paste => self.go_on_pasting(),
             Tick::Land => self.land(),
             Tick::Level => self.level(),
@@ -736,6 +758,7 @@ impl App {
                 }
             }
             Ev::Shell(code, h) => self.shell(code, h),
+            Ev::Hotkey => self.called(),
             Ev::Clipboard => {
                 if self.st.cfg.feeds.clipboard {
                     let _ = self.to.clips.send(());
@@ -1090,8 +1113,105 @@ impl App {
             Msg::Answer(a) => {
                 let open = self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Widget(Island::LocalAi)));
                 let seen = open && !st.chat.lowered;
+                let known = st.chat.talks.facts.len();
+                let mood = a.mood;
                 if st.chat.hear(a, seen) {
+                    let done = !st.chat.busy;
+                    let whim = mood.and_then(|m| st.chat.whim(m));
+                    if st.chat.talks.facts.len() > known || done && !seen {
+                        for s in &mut self.screens {
+                            let _ = s.with(&self.st, self.motion, Slot::Bar(Island::LocalAi), |cx, s| s.page.nod(cx));
+                        }
+                    }
+                    for s in self.screens.iter_mut().filter(|_| whim.is_some()) {
+                        for slot in [Slot::Sheet, Slot::Pop] {
+                            let _ = s.with(&self.st, self.motion, slot, |cx, s| whim.map_or(Ok(()), |w| s.page.whim(cx, w)));
+                        }
+                    }
+                    if done {
+                        self.stir();
+                    }
+                    let st = &mut self.st;
                     self.dirty |= topic::ASK;
+                    if done {
+                        // What was typed in the meantime, unless something went wrong: then he should see that first.
+                        let next = std::mem::take(&mut st.chat.next) && st.chat.turns.last().is_some_and(|t| t.failed.is_none());
+                        if !next {
+                            st.chat.study(&self.link);
+                        }
+                        self.keep_talk();
+                        if next && !self.st.draft(Field::Ask).trim().is_empty() {
+                            self.submit(Field::Ask);
+                        }
+                    }
+                }
+            }
+            Msg::Deeds(turn, all, back) => {
+                // Stopped in the meantime.
+                if st.chat.busy && st.chat.turn == turn {
+                    let done: Vec<_> = all.into_iter().map(|d| self.deed(d)).collect();
+                    self.st.chat.did(&done);
+                    self.dirty |= topic::ASK;
+                    let _ = back.send(done);
+                }
+            }
+            Msg::Studied(run, notes) => {
+                if st.chat.studied(run, notes) {
+                    self.dirty |= topic::ASK;
+                    self.unsaved.talks = true;
+                    self.after(Tick::Save, 500);
+                }
+            }
+            Msg::Combed(c) => {
+                if st.chat.combed(c) {
+                    self.dirty |= topic::ASK;
+                    self.unsaved.talks = true;
+                    self.after(Tick::Save, 500);
+                }
+            }
+            Msg::Paper(id, r) => {
+                let k = &mut st.chat;
+                let Some(h) = k.tray.iter_mut().find(|h| h.id == id) else { return };
+                // What went wrong the user should see before anything is sent.
+                k.eager &= !matches!(r, crate::papers::Reading::Failed(_));
+                h.state = r;
+                let go = k.eager && !k.reading();
+                self.dirty |= topic::ASK;
+                if go {
+                    self.submit(Field::Ask);
+                }
+            }
+            Msg::Passage(from, text) => self.passage(from, text),
+            Msg::Folder(p) => self.add_folder(p),
+            Msg::Way(text) => {
+                if st.chat.talks.found_way(&text) {
+                    self.unsaved.talks = true;
+                    self.after(Tick::Save, 500);
+                    self.dirty |= topic::ASK;
+                }
+            }
+            Msg::Pilot(turn, sign) => {
+                if st.chat.turn == turn {
+                    use crate::pilot::Sign;
+                    let h = &mut st.chat.hands;
+                    h.ask = None;
+                    match sign {
+                        Sign::Now(title, line) => (h.busy, h.title, h.line) = (true, title, line),
+                        Sign::Ask(what, with) => (h.busy, h.ask) = (true, Some((what, with))),
+                        Sign::End(t) => *h = crate::hands::Hands { task: Some(t), ..Default::default() },
+                    }
+                    self.dirty |= topic::ASK;
+                }
+            }
+            Msg::Library(s) => {
+                st.chat.library = s;
+                if st.chat.core == Some(smooth_core::talks::Core::Files) {
+                    self.dirty |= topic::ASK;
+                }
+            }
+            Msg::Papers(all) => {
+                for p in all {
+                    self.attach(crate::papers::Take::File(p));
                 }
             }
             Msg::Release(a) => self.newest(a),
@@ -1269,6 +1389,9 @@ impl App {
         // The list of Windows does the job when ours has nothing to show.
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
+        // The user's own bar has the real one while something is tried.
+        let key = if self.run.hands_off { windows::Win32::UI::Input::KeyboardAndMouse::VK_F9 } else { windows::Win32::UI::Input::KeyboardAndMouse::VK_R };
+        self.st.taken = !os::picked::hotkey(self.link_host(), (on || self.run.hands_off) && g.rogue_key && !self.game, key);
         if on && !self.game && (g.win_key || g.alt_tab || g.media_keys || clips) {
             keys::start(self.link.post(Msg::Key));
         } else {
@@ -1371,6 +1494,7 @@ impl App {
         }
         st.attention.retain(|h| owner.contains_key(h));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        self.receive();
         self.activated();
         if let Some(p) = &self.passing {
             if let Some(h) = self.st.wins.iter().find(|w| !w.minimized && !p.known.contains(&w.hwnd)).map(|w| w.hwnd) {
@@ -1530,6 +1654,36 @@ impl App {
         self.shown.panel.as_ref().map(|p| &p.what)
     }
     /// Whether the chat with the local model is open, as a window or as a strip.
+    /// Something happens in the chat, so he is awake and stays so for a while.
+    pub fn stir(&mut self) {
+        /// How long nothing has to happen before he nods off. In a test nobody waits for that.
+        const LONG: [u64; 2] = [180_000, 9_000];
+        if self.chatting() {
+            if self.st.chat.nap == Nap::Dozing {
+                self.st.chat.nap = Nap::Startled;
+                self.dirty |= topic::ASK;
+                return self.later(Tick::Doze, 900);
+            }
+            if self.st.chat.nap == Nap::Awake {
+                self.later(Tick::Doze, LONG[self.run.hands_off as usize]);
+            }
+        }
+    }
+    fn doze(&mut self) {
+        if !self.chatting() {
+            return;
+        }
+        let k = &mut self.st.chat;
+        if k.nap == Nap::Startled {
+            k.nap = Nap::Awake;
+        } else if !k.busy && !k.lowered && !k.grave() && self.motion.lively() {
+            k.nap = Nap::Dozing;
+            self.dirty |= topic::ASK;
+            return;
+        }
+        self.dirty |= topic::ASK;
+        self.stir();
+    }
     pub fn chatting(&self) -> bool {
         matches!(self.panel(), Some(What::Widget(Island::LocalAi)))
     }
@@ -1618,11 +1772,17 @@ impl App {
         if self.chatting() {
             (self.st.chat.lowered, self.st.chat.unread) = (false, false);
             self.st.chat.visits += 1;
+            self.st.chat.nap = Default::default();
+            self.stir();
+            self.read_files(false);
+            if !self.run.hands_off {
+                crate::ask::rouse(self.st.chat.talks.mode);
+            }
             self.set_field(Some(Field::Ask));
             self.dirty |= topic::ASK;
         }
         self.dirty |= topic::VIEW;
-        if what != What::Switcher && !self.run.hands_off {
+        if what != What::Switcher && !self.run.still() {
             if let Some(h) = self.screen(monitor).map(|s| s.input) {
                 let front = wins::foreground();
                 if front != h {
@@ -2034,6 +2194,21 @@ impl App {
         }
     }
 
+    /// Speak up about entries of the user's own calendar whose time has come since `was`.
+    fn remind(&mut self, was: i64) {
+        // Not about what is long over, as after a night of sleep.
+        let from = was.max(self.st.now - 3600);
+        let due: Vec<_> = self.st.own.iter().filter(|e| e.start > from && e.start <= self.st.now && e.start.rem_euclid(86400) != 0).cloned().collect();
+        if due.is_empty() {
+            return;
+        }
+        unsafe {
+            let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
+        }
+        let names = due.iter().map(|e| &e.title[..]).collect::<Vec<_>>().join(", ");
+        let when = self.st.clock(smooth_core::date::minutes(due[0].start));
+        self.say(&names, &when);
+    }
     fn timer_done(&mut self) {
         let Some(t) = self.st.timer.take() else { return };
         unsafe {
@@ -2077,7 +2252,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, g.rogue_key, c.bar.reserve_space, c.bar.hide)
         };
         if g(&was) != g(&now) {
             self.take_over();
@@ -2138,6 +2313,9 @@ impl App {
         }
         if u.screen {
             ok &= store::save(&file("screen.json"), &st.screen).is_ok();
+        }
+        if u.talks {
+            ok &= store::save(&file("chats.json"), &st.chat.talks).is_ok();
         }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.

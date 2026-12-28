@@ -66,9 +66,15 @@ pub fn draw(ui: &mut Ui) {
             ui.center(&(i + 1).to_string(), t.cut_right(18.0), 11.0, 600, c.faint);
         }
         // Not over the picture: Windows draws that on top of everything of ours.
+        let locked = st.locked.contains(hwnd);
         if on && win.monitor != ui.ctx.monitor {
-            hint = Some(t.cut_right(40.0));
+            let text = if locked { tr("Admin, can't move") } else { "Alt+;" };
+            hint = Some((t.cut_right(if locked { (ui.p.measure(text, 10.0, 600) + 14.0).min(t.w * 0.6) } else { 40.0 }), text));
             t.cut_right(4.0);
+        }
+        if locked {
+            ui.p.icon(g::SHIELD, t.cut_left(14.0), 11.0, if on { c.text } else { c.dim });
+            t.cut_left(5.0);
         }
         ui.text(&win.title, t, 12.0, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
         let shot = rect(r.x + 7.0, r.y + 30.0, r.w - 14.0, r.h - 37.0);
@@ -81,9 +87,9 @@ pub fn draw(ui: &mut Ui) {
     }
     // After all the tiles, so that it lies on top of its own and they keep their numbers.
     // A hint, not a button: Alt+; does the move, and a click here just picks the window like the rest of the tile.
-    if let Some(r) = hint {
+    if let Some((r, text)) = hint {
         ui.p.fill(r, 6.0, c.card);
-        ui.center("Alt+;", r, 10.0, 600, c.text);
+        ui.center(text, r, 10.0, 600, c.text);
     }
 }
 
