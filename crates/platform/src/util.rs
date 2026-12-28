@@ -212,6 +212,16 @@ pub fn monitors() -> Vec<Monitor> {
     v.sort_by_key(|m| (!m.primary, m.x, m.y));
     v
 }
+/// The left button of the mouse is down.
+pub fn holding() -> bool {
+    unsafe {
+        let left = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+        GetAsyncKeyState(left.0 as i32) < 0
+    }
+}
+pub fn escaped() -> bool {
+    unsafe { GetAsyncKeyState(VK_ESCAPE.0 as i32) < 0 }
+}
 pub fn cursor() -> (i32, i32) {
     let mut p = POINT::default();
     unsafe {

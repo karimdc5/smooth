@@ -120,10 +120,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         Menu::Screen => {
             let mut v = vec![i(g::SCREEN, tr("Look at my screen"), Act::LookAtScreen)];
             if !st.chat.talks.no_hands {
-                v.push(match st.chat.hands.armed {
-                    None => i(g::KEYBOARD, tr("Do something in this window"), Act::Hands(true)),
-                    Some(_) => i(g::CLOSE, tr("Leave that window alone"), Act::Hands(false)),
-                });
+                v.push(i(g::KEYBOARD, tr("Do something in a window or tab"), Act::Hands(true)));
             }
             v.extend([None, i(g::SETTINGS, tr("Mouse and keyboard: settings and info"), Act::AboutHands(true))]);
             v

@@ -1207,11 +1207,21 @@ impl App {
                     match sign {
                         Sign::Now(title, line) => (h.busy, h.title, h.line) = (true, title, line),
                         Sign::Ask(what, with) => (h.busy, h.ask) = (true, Some((what, with))),
-                        Sign::End(t) => *h = crate::hands::Hands { task: Some(t), ..Default::default() },
+                        Sign::At(t) => (h.pin, h.reads, h.task) = (t.aim.clone(), t.reads.clone(), Some(t)),
+                        Sign::Which(few, t) => *h = crate::hands::Hands { which: few, task: Some(t), pin: h.pin.take(), ..Default::default() },
+                        // Where he was stays chosen, unless it is gone.
+                        Sign::End(t) => *h = crate::hands::Hands { pin: t.aim.clone(), reads: t.reads.clone(), task: Some(t), ..Default::default() },
                     }
                     self.dirty |= topic::ASK;
                 }
             }
+            Msg::Aims(all) => {
+                if st.chat.aims.is_some() {
+                    st.chat.aims = Some(all);
+                    self.dirty |= topic::ASK;
+                }
+            }
+            Msg::Aimed(a) => self.aim(a),
             Msg::Library(s) => {
                 st.chat.library = s;
                 if st.chat.core == Some(smooth_core::talks::Core::Files) {

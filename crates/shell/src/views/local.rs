@@ -1,4 +1,5 @@
 //! The chat with the model on this computer, and the character it is.
+use crate::aim::Aim;
 use crate::hands::Hands;
 use crate::ask::{Chat, Doing, Nap, Turn, NAME};
 use crate::papers::{Held, Reading};
@@ -199,14 +200,70 @@ fn tray(k: &Chat) -> f32 {
     let rows = k.tray.len().div_ceil(2) as f32;
     rows * (FILE.1 + GAP) + if k.busy && k.next { 26.0 } else { 0.0 } + if passage(k) { QUICKLY } else { 0.0 } + if k.editing.is_some() { 26.0 } else { 0.0 } + card(&k.hands)
 }
-/// How high the card is with the form he fills in, or the line that names its window.
+/// How high the card is: what he does, what he asks, or where he works.
 fn card(h: &Hands) -> f32 {
+    let chosen = if chips(h).is_empty() { 0.0 } else { 38.0 };
     match &h.ask {
         Some((what, with)) => 78.0 + lines(what, 44.0) * 19.0 + if with.is_empty() { 0.0 } else { lines(with, 50.0) * 18.0 + 6.0 },
-        None if h.busy => 56.0,
-        None if h.armed.is_some() => 34.0,
-        None => 0.0,
+        None if h.busy => 56.0 + chosen,
+        None if !h.which.is_empty() => h.which.len() as f32 * 48.0 + 38.0,
+        None => chosen,
     }
+}
+/// Where he works, and where he only reads.
+fn chips(h: &Hands) -> Vec<(&Aim, bool)> {
+    h.pin.iter().map(|a| (a, false)).chain(h.reads.iter().filter(|_| h.pin.is_some()).take(1).map(|a| (a, true))).collect()
+}
+fn icon(ui: &Ui, a: &Aim, r: Rect) {
+    let id = ui.st.owner.get(&a.window).cloned().unwrap_or_else(|| a.icon.clone());
+    ui.picture(&IconRef::App(id), r);
+}
+fn chosen(ui: &mut Ui, mut r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let h = &st.chat.hands;
+    let all = chips(h);
+    let most = (r.w - GAP * (all.len() as f32 - 1.0)) / all.len() as f32;
+    for (a, reads) in all {
+        let note = if reads { tr("only reads") } else { "" };
+        let side = if note.is_empty() { 0.0 } else { ui.p.measure(note, 11.0, 400).ceil() + 8.0 };
+        let wide = (ui.p.measure(&a.title, 12.5, 600).ceil() + 84.0 + side).min(most);
+        let b = r.cut_left(wide);
+        r.cut_left(GAP);
+        gem::pill(ui.p, b, c.dark);
+        if !reads {
+            ui.p.stroke(b, b.h / 2.0, 1.0, rogue::RED.alpha(0.5));
+        }
+        ui.spot(b, tr("Choose another window or tab"), b.h / 2.0, Act::Aims(true)).tip = Some(a.about());
+        let mut i = b.inset(10.0, 0.0);
+        icon(ui, a, i.cut_left(16.0).center(16.0, 16.0));
+        i.cut_left(7.0);
+        if !reads {
+            ui.icon_button(i.cut_right(20.0).center(20.0, 20.0), g::CLOSE, tr("Leave that window alone"), Act::Hands(false));
+        }
+        ui.p.icon(g::LOCK, i.cut_right(16.0), 10.0, if reads { c.dim } else { rogue::RED });
+        if !note.is_empty() {
+            ui.text(note, i.cut_right(side), 11.0, 400, c.dim);
+        }
+        ui.text(&a.title, i, 12.5, 600, c.text);
+    }
+}
+/// He is not sure: one click says which.
+fn which(ui: &mut Ui, mut r: Rect) {
+    let c = ui.c;
+    for (n, a) in ui.st.chat.hands.which.iter().enumerate() {
+        let b = r.cut_top(48.0).inset(0.0, 2.0);
+        ui.p.fill(b, 12.0, c.track);
+        ui.spot(b, &a.title, 12.0, Act::Which(n));
+        let mut i = b.inset(14.0, 0.0);
+        icon(ui, a, i.cut_left(22.0).center(22.0, 22.0));
+        i.cut_left(11.0);
+        ui.text(&a.title, rect(i.x, i.cy() - 17.0, i.w, 18.0), 13.0, 600, c.text);
+        ui.text(&a.about(), rect(i.x, i.cy() + 1.0, i.w, 15.0), 11.5, 400, c.dim);
+    }
+    let label = tr("Something else: show all, or hold and drag onto it");
+    let b = r.cut_top(32.0);
+    ui.center(label, b, 12.0, 600, c.dim);
+    ui.spot(b, label, 12.0, Act::Aims(true));
 }
 /// What goes out has to be seen in full before anybody says yes to it.
 fn lines(t: &str, wide: f32) -> f32 {
@@ -216,12 +273,15 @@ fn steps(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     let h = &st.chat.hands;
     let mut r = rect(r.x, r.y, r.w, r.h - GAP);
-    if let Some((_, title)) = h.armed.as_ref().filter(|_| !h.busy) {
-        r.cut_left(8.0);
-        ui.p.icon(g::KEYBOARD, r.cut_left(18.0), 13.0, rogue::RED);
-        r.cut_left(7.0);
-        ui.icon_button(r.cut_right(24.0).center(22.0, 22.0), g::CLOSE, tr("Leave that window alone"), Act::Hands(false));
-        return ui.text(&format!("{} {title}", tr("Works in:")), r, 12.0, 600, c.text);
+    if h.ask.is_none() && !h.busy && !h.which.is_empty() {
+        return which(ui, r);
+    }
+    if h.ask.is_none() && h.pin.is_some() {
+        chosen(ui, if h.busy { r.cut_bottom(30.0) } else { r });
+        if !h.busy {
+            return;
+        }
+        r.cut_bottom(8.0);
     }
     ui.p.fill(r, 14.0, c.track);
     ui.p.stroke(r, 14.0, 1.0, rogue::RED.alpha(0.4));
@@ -230,8 +290,15 @@ fn steps(ui: &mut Ui, r: Rect) {
         let mut top = a.cut_top(17.0);
         ui.icon_button(top.cut_right(20.0).center(24.0, 24.0), g::CLOSE, tr("Stop"), Act::EndSteps);
         ui.text(&h.line, top, 13.0, 600, c.text);
-        let title = if h.title.is_empty() { String::new() } else { format!(" · {}", h.title) };
-        return ui.text(&format!("{}{title}", tr("Esc or the mouse stops me")), a.cut_top(17.0), 11.5, 400, c.dim);
+        let mut low = a.cut_top(17.0);
+        if h.pin.is_some() {
+            let label = tr("Not that one? Change it");
+            let b = low.cut_right(ui.p.measure(label, 11.5, 600).ceil() + 2.0);
+            ui.text(label, b, 11.5, 600, rogue::RED);
+            ui.spot(b, label, 6.0, Act::Hands(true));
+        }
+        let title = if h.title.is_empty() || h.pin.is_some() { String::new() } else { format!(" · {}", h.title) };
+        return ui.text(&format!("{}{title}", tr("Esc or the mouse stops me")), low, 11.5, 400, c.dim);
     };
     let mut top = a.cut_top(18.0);
     ui.icon_button(top.cut_right(20.0).center(24.0, 24.0), g::CLOSE, tr("Stop"), Act::EndSteps);
@@ -249,6 +316,103 @@ fn steps(ui: &mut Ui, r: Rect) {
         ui.spot(q, label, 14.0, act);
     }
 }
+/// The list of everything he can work in.
+fn aims(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let whole = a;
+    let mut top = a.cut_top(HEAD).inset(SIDE, 0.0);
+    ui.icon_button(top.cut_left(32.0).center(30.0, 30.0), g::BACK, tr("Back"), Act::Aims(false));
+    ui.icon_button(top.cut_right(32.0).center(30.0, 30.0), g::CLOSE, tr("Close"), Act::Close);
+    top.cut_left(10.0);
+    ui.text(tr("Where should Rogue work?"), rect(top.x, top.cy() - 19.0, top.w, 21.0), 15.5, 600, c.text);
+    ui.text(tr("Or just say it: “in the bakery tab”"), rect(top.x, top.cy() + 2.0, top.w, 16.0), 11.5, 400, c.dim);
+    ui.p.fill(rect(whole.x, HEAD - 1.0, whole.w, 1.0), 0.0, c.line);
+    a.cut_top(10.0);
+    a.cut_bottom(FOOT);
+    ui.field(a.cut_top(38.0).inset(FOOT, 0.0), Field::Shelf, tr("Search windows and tabs"), Some(g::SEARCH), 14.0);
+    a.cut_top(8.0);
+    let all = st.chat.aims.as_deref().unwrap_or_default();
+    if all.is_empty() {
+        return ui.center(tr("Looking what is open…"), a, 13.5, 400, c.dim);
+    }
+    let q = st.draft(Field::Shelf);
+    if q.trim().is_empty() {
+        // What they had in front of them last, as it looks right now.
+        let mut row = a.cut_top(LIVE + 34.0).inset(FOOT, 0.0);
+        let wide = (row.w - 2.0 * GAP) / 3.0;
+        for (i, x) in all.iter().enumerate().filter(|x| x.1.on).take(3) {
+            let b = row.cut_left(wide);
+            row.cut_left(GAP);
+            let b = rect(b.x, b.y, b.w, LIVE + 26.0);
+            ui.p.fill(b, 12.0, c.well);
+            ui.spot(b, &x.title, 12.0, Act::Aim(i)).tip = Some(x.about());
+            let shot = rect(b.x + 5.0, b.y + 5.0, b.w - 10.0, LIVE - 6.0);
+            ui.p.fill(shot, 8.0, c.card);
+            ui.out.thumbs.push((x.window, shot));
+            ui.text(&x.title, rect(b.x + 9.0, b.bottom() - 25.0, b.w - 18.0, 22.0), 11.5, 600, c.text);
+        }
+    }
+    let (rows, h) = aim_rows(st, a.w);
+    if rows.is_empty() {
+        return ui.center(tr("Nothing found"), a, 13.5, 400, c.dim);
+    }
+    ui.out.body = Some((a, h));
+}
+const LIVE: f32 = 84.0;
+/// The rows with their places: the name of a window with tabs, or something to choose and its number.
+fn aim_rows(st: &State, w: f32) -> (Vec<(usize, bool, Rect)>, f32) {
+    let all = st.chat.aims.as_deref().unwrap_or_default();
+    let (mut y, mut last, mut out) = (2.0, 0, vec![]);
+    for a in crate::aim::search(st.draft(Field::Shelf), all) {
+        let i = all.iter().position(|x| x.same(a)).unwrap_or(0);
+        if a.window != last && a.tab.is_some() {
+            out.push((i, true, rect(FOOT, y, w - 2.0 * FOOT, 26.0)));
+            y += 26.0;
+        }
+        last = a.window;
+        out.push((i, false, rect(FOOT, y, w - 2.0 * FOOT, 42.0)));
+        y += 44.0;
+    }
+    (out, y + FOOT)
+}
+fn aim_list(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let all = st.chat.aims.as_deref().unwrap_or_default();
+    let now = st.chat.hands.pin.as_ref().or_else(|| all.iter().find(|a| a.on));
+    for (i, head, r) in aim_rows(st, ui.p.area().w).0 {
+        if !ui.p.sees(r) {
+            continue;
+        }
+        let a = &all[i];
+        let mut b = r.inset(12.0, 0.0);
+        if head {
+            icon(ui, a, b.cut_left(15.0).center(15.0, 15.0));
+            b.cut_left(8.0);
+            let place = if a.place == Default::default() { String::new() } else { format!(" · {}", a.place.name()) };
+            ui.text(&format!("{}{place}", a.app), b, 11.5, 600, c.dim);
+            continue;
+        }
+        let mine = now.is_some_and(|n| n.same(a));
+        ui.p.fill(r, 11.0, if mine { rogue::RED.alpha(0.14) } else { c.track });
+        if mine {
+            ui.p.stroke(r, 11.0, 1.0, rogue::RED.alpha(0.45));
+        }
+        ui.spot(r, &a.title, 11.0, Act::Aim(i)).tip = Some(a.title.clone());
+        let note = match a.tab {
+            Some(_) if a.on => tr("Showing now").to_string(),
+            Some(_) => format!("{} {}", tr("Tab"), a.n),
+            None => a.place.name(),
+        };
+        let side = ui.p.measure(&note, 11.5, 400).ceil() + 2.0;
+        ui.text(&note, b.cut_right(side), 11.5, 400, if a.tab.is_some() && a.on { rogue::RED } else { c.dim });
+        b.cut_right(8.0);
+        if a.tab.is_none() {
+            icon(ui, a, b.cut_left(18.0).center(18.0, 18.0));
+            b.cut_left(9.0);
+        }
+        ui.text(&a.title, b, 13.0, 600, c.text);
+    }
+}
 /// All about mouse and keyboard: what may be, and how it works.
 fn about_hands(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
@@ -261,7 +425,7 @@ fn about_hands(ui: &mut Ui, mut a: Rect) {
         foot.cut_top(10.0);
         let r = foot.cut_top(FIELD);
         ui.p.fill(r, FIELD / 2.0, c.accent);
-        let label = tr("Do something in this window");
+        let label = tr("Do something in a window or tab");
         ui.center(label, r, 14.0, 600, c.on_accent);
         ui.spot(r, label, FIELD / 2.0, Act::Hands(true));
     }
@@ -300,6 +464,9 @@ pub fn draw(ui: &mut Ui) {
     let mut a = whole;
     if st.chat.about_hands {
         return about_hands(ui, a);
+    }
+    if st.chat.aims.is_some() {
+        return aims(ui, a);
     }
     if let Some(core) = st.chat.core {
         page_head(ui, a.cut_top(HEAD).inset(SIDE, 0.0), tr("Rogue's core"), Act::Core(None));
@@ -766,7 +933,11 @@ fn field(ui: &mut Ui, mut r: Rect) {
     ui.icon_button(clip, g::ATTACH, tr("Attach a file or a picture"), Act::Attach).tip = Some(tr("Attach a file or a picture").into());
     let look = r.cut_left(28.0).center(30.0, 34.0).offset(-3.0, 0.0);
     ui.icon_button(look, g::SCREEN, tr("Screen, mouse and keyboard"), Act::Open(What::Menu(Menu::Screen))).tip = Some(tr("Screen, mouse and keyboard").into());
-    r.cut_left(4.0);
+    if !st.chat.talks.no_hands {
+        let aim = r.cut_left(28.0).center(30.0, 34.0).offset(-6.0, 0.0);
+        let label = tr("Where Rogue works: drag this onto a window or tab, or click to choose");
+        ui.icon_button(aim, g::TARGET, label, Act::Aims(true)).tip = Some(label.into());
+    }
     // Who will answer, and a click to choose.
     let mode = mode(st.chat.talks.mode);
     let wide = ui.p.measure(mode, 11.5, 600).ceil() + 30.0;
@@ -776,7 +947,7 @@ fn field(ui: &mut Ui, mut r: Rect) {
     ui.p.icon(g::DOWN, rect(m.right() - 19.0, m.y, 12.0, m.h), 8.0, c.dim);
     ui.spot(m, tr("Choose how Rogue thinks"), 13.0, Act::Open(What::Menu(Menu::Brain))).tip = Some(tr("Choose how Rogue thinks").into());
     r.cut_right(8.0);
-    ui.edit(r, Field::Ask, if st.chat.hands.armed.is_some() { tr("What should I do there?") } else { tr("Ask me anything") }, 14.0);
+    ui.edit(r, Field::Ask, if st.chat.hands.armed { tr("What should I do there?") } else { tr("Ask me anything") }, 14.0);
     let some = st.chat.tray.iter().any(|h| !matches!(h.state, Reading::Failed(_)));
     let ready = (some || !st.draft(Field::Ask).trim().is_empty()) && !st.chat.eager;
     let (glyph, label, act, bg, fg) = if st.chat.busy {
@@ -1169,6 +1340,9 @@ pub fn body(ui: &mut Ui) {
     }
     if st.chat.shelf {
         return shelf(ui);
+    }
+    if st.chat.aims.is_some() {
+        return aim_list(ui);
     }
     let (all, _) = places(st, ui.p.shared(), ui.p.area().w);
     for (i, (t, r)) in st.chat.turns.iter().zip(&all).enumerate() {

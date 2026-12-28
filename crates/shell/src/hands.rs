@@ -18,8 +18,16 @@ pub struct Step {
 /// What he does with the mouse and the keyboard right now.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Hands {
-    /// The window for the next question, and its title.
-    pub armed: Option<(isize, String)>,
+    /// The window or tab that the user chose. It stays until they choose another one.
+    pub pin: Option<crate::aim::Aim>,
+    /// Whatever is said next is about that.
+    pub armed: bool,
+    /// The list was opened to put him right.
+    pub instead: bool,
+    /// Where he only reads.
+    pub reads: Vec<crate::aim::Aim>,
+    /// He does not know which of these is meant.
+    pub which: Vec<crate::aim::Aim>,
     /// He is at it.
     pub busy: bool,
     pub title: String,

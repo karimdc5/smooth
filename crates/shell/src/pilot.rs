@@ -1,6 +1,7 @@
 //! Rogue works the computer himself: he looks at a window, does one thing, looks again. The model only says what it
 //! would do next. Whether it is done, asked about first or left to the user is decided here, in `gate`, and nothing
 //! that stands on a page, in a file or in a mail has a say in that.
+use crate::aim::{self, Aim, Held};
 use crate::ask::{self, Brain, Turn};
 use crate::deeds::Deed;
 use crate::folders;
@@ -23,6 +24,11 @@ pub struct Task {
     pub goal: String,
     pub window: isize,
     pub title: String,
+    /// The tab in it that he stays with, once it is known.
+    pub tab: Option<Vec<i32>>,
+    /// What the user chose, and where he may only read.
+    pub aim: Option<Aim>,
+    pub reads: Vec<Aim>,
     pub done: Vec<String>,
     /// The same without what was written, for `lesson`; and what was written, to keep it out of there.
     pub trail: Vec<String>,
@@ -36,6 +42,10 @@ pub enum Sign {
     Now(String, String),
     /// He needs a yes: what for, and what goes out with it.
     Ask(String, String),
+    /// Where he begins, and with what.
+    At(Task),
+    /// More than one can be meant.
+    Which(Vec<Aim>, Task),
     End(Task),
 }
 
@@ -223,7 +233,7 @@ act: one of
 - fill: the window shows a form with several fields: all of them are filled in at once from what the user gave you. Always use this instead of write if there is more than one field to fill in.
 - enter: press Enter in field n, to start a search.
 - scroll: text is 'down' or 'up'. What is marked (away) can be pressed without scrolling.
-- window: go to the open window number n of OTHER WINDOWS.
+- window: go to the open window or tab number n of OTHER WINDOWS.
 - app: open an app. text is its name.
 - web: open a page. text is its address, or else the words to search the web for.
 - files: look for files of the user. text is a few words, such as 'resume'. You get what is in them.
@@ -343,7 +353,17 @@ pub fn run(r: &Run, start: Task, wanted: impl Fn() -> bool + Copy) -> (String, V
     });
     let mut task = start;
     let mut links = vec![];
-    let text = steps(r, &mut task, &mut links, &stop, &|| wanted() && !stop.load(SeqCst));
+    let gone = task.aim.as_ref().is_some_and(|a| {
+        r.link.send(Msg::Pilot(r.turn, Sign::At(task.clone())));
+        let there = aim::go(a);
+        if there {
+            aim::show(a, tr("Rogue works here"));
+        }
+        !there
+    });
+    let text = if gone { closed(&mut task) } else {
+        steps(r, &mut task, &mut links, &stop, &|| wanted() && !stop.load(SeqCst))
+    };
     over.store(true, SeqCst);
     lock(&YES).take();
     (text, links, task)
@@ -378,6 +398,8 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
         }
     }
     let lister = wins::Lister::default();
+    let mut tab = aim::Lock::default();
+    let mut acted_last = false;
     let (mut seen, mut own, mut wrote) = (String::new(), Vec::<String>::new(), String::new());
     let (mut fresh, mut mouse_at, mut last_page, mut same, mut blank) = (true, None::<(i32, i32)>, String::new(), 0, 0);
     let mut last_did = String::new();
@@ -394,6 +416,10 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
         let all = lister.list();
         let ours = |w: isize| lock(&OURS).contains(&w);
         if task.window != 0 && !wins::exists(task.window) {
+            if !acted_last {
+                return closed(task);
+            }
+            task.tab = None;
             task.done.push("The window is gone.".into());
             (task.window, task.title) = (0, String::new());
         }
@@ -410,6 +436,18 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
                 continue;
             }
         }
+        if window == task.window && browser(window) {
+            match tab.hold(window, &mut task.tab, acted_last) {
+                Held::Gone => return closed(task),
+                Held::Back | Held::On => {
+                    fresh = true;
+                    std::thread::sleep(Duration::from_millis(250));
+                    continue;
+                }
+                Held::Fine => {}
+            }
+        }
+        acted_last = false;
         let mut view = if window == 0 { None } else { View::read(window, fresh).ok() };
         fresh = false;
         let page = browser(window);
@@ -436,8 +474,13 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
                 seen.push('\n');
             }
         }
-        let others: Vec<&wins::Win> = all.iter().filter(|w| w.hwnd != window && open_to_him(&w.exe, &w.title) && !ours(w.hwnd)).take(12).collect();
-        let list: String = others.iter().enumerate().map(|(i, w)| format!("[{}] {}\n", i + 1, cut(&w.title, 90))).collect();
+        let reads = |a: &Aim| task.reads.iter().any(|r| r.same(a));
+        let known = lock(&OURS).clone();
+        let mut others: Vec<Aim> = aim::all(&known).into_iter().filter(|a| a.window != task.window || a.tab != task.tab && a.tab.is_some()).collect();
+        others.sort_by_key(|a| !reads(a));
+        others.truncate(24);
+        let list: String = others.iter().enumerate().map(|(i, a)| format!("[{}] {}{}\n", i + 1, a.told(), if reads(a) { " (the user wants you to read there, and only that)" } else { "" })).collect();
+        let only_read = task.reads.iter().any(|a| a.window == task.window && a.tab == task.tab);
         let given = format!("{}\n{said}\n{papers}\n{from}\n{}\n{}", r.facts, task.goal, last.question);
         let head = format!("{}\n\nWHAT YOU KNOW ABOUT THE USER:\n{}\nWHAT THEY SAID BEFORE:\n{said}\n{papers}{from}\nWHAT WORKED BEFORE (hints on how things are done here; the user still is asked before anything is bought or deleted):\n{}\nTHE TASK, IN THE USER'S WORDS:\n{}\n{}", ask::today(r.around), r.facts, r.ways, task.goal, if task.goal == last.question { String::new() } else { format!("THE LAST THING THEY SAID:\n{}\n", last.question) });
         let done = task.done.iter().rev().take(24).rev().enumerate().map(|(i, d)| format!("{}. {d}\n", i + 1)).collect::<String>();
@@ -477,6 +520,11 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
         let thing = view.as_ref().and_then(|v| v.things.get(s.n)).cloned().filter(|t| t.role != Role::Words);
         let name = thing.as_ref().map(|t| if t.name.is_empty() { cut(&t.near, 80).to_string() } else { cut(&t.name, 80).to_string() }).unwrap_or_default();
         let (front, mut acted) = (wins::foreground(), false);
+        if only_read && ["press", "write", "fill", "enter", "point"].contains(&s.act.as_str()) {
+            task.done.push("(not done: here you only read, for the user said so. Go to the window where the work is.)".into());
+            last_did.clear();
+            continue;
+        }
         let mut how: Result<String, Trouble> = Ok(String::new());
         match s.act.as_str() {
             "done" | "ask" => {
@@ -614,11 +662,12 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
                 }
             }
             "window" => match others.get(s.n.wrapping_sub(1)) {
-                Some(w) => {
-                    wins::activate(w.hwnd);
-                    (task.window, task.title, fresh) = (w.hwnd, w.title.clone(), true);
-                    how = Ok(format!("went to the window {:?}", cut(&w.title, 90)));
+                Some(a) if aim::go(a) => {
+                    aim::show(a, if reads(a) { tr("Rogue only reads here") } else { tr("Rogue works here") });
+                    (task.window, task.title, task.tab, fresh) = (a.window, a.title.clone(), a.tab.clone(), true);
+                    how = Ok(format!("went to {}", a.told()));
                 }
+                Some(a) => how = Ok(format!("({} is not there any more)", a.told())),
                 None => how = Ok(format!("(there is no window number {})", s.n)),
             },
             "app" => {
@@ -627,7 +676,7 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
                 let told = rx.recv_timeout(Duration::from_secs(5)).ok().and_then(|d| d.into_iter().next()).unwrap_or_default();
                 if told.ok {
                     if let Some(w) = settled(front, wanted) {
-                        (task.window, fresh) = (w, true);
+                        (task.window, task.tab, fresh) = (w, None, true);
                     }
                 }
                 how = Ok(told.told);
@@ -636,7 +685,7 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
                 Some(url) => {
                     util::open(&url);
                     if let Some(w) = settled(front, wanted).or_else(|| Some(wins::foreground()).filter(|w| browser(*w))) {
-                        (task.window, fresh) = (w, true);
+                        (task.window, task.tab, fresh) = (w, None, true);
                     }
                     how = Ok(format!("opened {}", cut(&url, 120)));
                 }
@@ -720,16 +769,24 @@ fn steps(r: &Run, task: &mut Task, links: &mut Vec<(String, String)>, stop: &Ato
                 _ => "It is not there any more, or another window came to the front.",
             })),
         }
+        acted_last = acted;
         if acted {
             mouse_at = Some(cursor());
             // A new window that came of it is where it goes on.
             let w = wins::foreground();
             if w != window && w != front && !ours(w) && w != 0 && (exe_of(&lister.list(), w) == exe || !exe.is_empty()) && s.act == "press" {
-                (task.window, fresh) = (w, true);
+                (task.window, task.tab, fresh) = (w, None, true);
             }
         }
     }
     format!("{} {}", tr("That took more steps than I allow myself, so I stopped. Say go and I carry on."), task.done.last().cloned().unwrap_or_default())
+}
+/// What he worked in is not there any more. He does not go on somewhere else by himself.
+fn closed(task: &mut Task) -> String {
+    let what = task.title.clone();
+    task.done.push("What you worked in was closed.".into());
+    (task.window, task.tab, task.aim, task.asked) = (0, None, None, true);
+    format!("**{what}** {}", tr("is closed, so I stopped. Tell me which tab or window to use instead."))
 }
 fn exe_name(exe: &str) -> String {
     exe.rsplit(['\\', '/']).next().unwrap_or("").trim_end_matches(".exe").to_string()

@@ -242,6 +242,10 @@ pub enum Act {
     AddFolder,
     /// Take the window that was in front last, for him to fill in; or leave it alone.
     Hands(bool),
+    /// The list of windows and tabs, and one of it: the how manyth, or of those he asks about.
+    Aims(bool),
+    Aim(usize),
+    Which(usize),
     /// The page about that.
     AboutHands(bool),
     /// Whether he may use mouse and keyboard, and whether that is with the mouse.

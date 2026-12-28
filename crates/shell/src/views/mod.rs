@@ -165,7 +165,7 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Tour(n) => ("tour".into(), n.to_string()),
         What::Spotify => ("spotify".into(), spotify::words_of(st)),
         // A conversation grows in place; only the strip is another panel.
-        What::Widget(I::LocalAi) => (format!("local{}", st.chat.lowered), format!("{}{:?}", st.chat.shelf, st.chat.core)),
+        What::Widget(I::LocalAi) => (format!("local{}", st.chat.lowered), format!("{}{:?}{}", st.chat.shelf, st.chat.core, st.chat.aims.is_some())),
         w => (format!("{w:?}"), String::new()),
     };
     Key { shell, content }

@@ -322,20 +322,40 @@ impl App {
                 }
             }
             Act::Hands(on) => {
-                let w = self.st.active;
-                let title = self.st.wins.iter().find(|x| x.hwnd == w).map(|x| x.title.clone());
-                let k = &mut self.st.chat;
-                if on && k.busy {
+                if !on {
+                    self.st.chat.hands = Default::default();
+                    self.dirty |= topic::ASK;
                     return;
                 }
-                k.hands = Default::default();
+                let k = &mut self.st.chat;
+                // While he is at it, it is about putting him right.
+                k.hands.instead = k.hands.busy;
                 k.about_hands = false;
-                match title {
-                    Some(t) if on => k.hands.armed = Some((w, t)),
-                    None if on => self.say(tr("There is no window yet"), tr("Click into the window with the form first, then come back.")),
-                    _ => {}
+                self.act(Act::Aims(true), at);
+            }
+            Act::Aims(on) => {
+                self.around();
+                let k = &mut self.st.chat;
+                k.aims = on.then(Vec::new);
+                (k.shelf, k.core) = (false, None);
+                k.hands.instead |= on && k.hands.task.is_some() && (k.hands.busy || !k.hands.which.is_empty());
+                k.hands.instead &= on;
+                if on {
+                    crate::aim::look(&self.link);
                 }
+                self.st.drafts.insert(Field::Shelf, TextBox::default());
+                self.set_field(Some(if on { Field::Shelf } else { Field::Ask }));
                 self.dirty |= topic::ASK;
+            }
+            Act::Aim(i) => {
+                if let Some(a) = self.st.chat.aims.as_ref().and_then(|a| a.get(i)).cloned() {
+                    self.aim(a);
+                }
+            }
+            Act::Which(i) => {
+                if let Some(a) = self.st.chat.hands.which.get(i).cloned() {
+                    self.aim(a);
+                }
             }
             Act::AboutHands(on) => {
                 let k = &mut self.st.chat;
@@ -800,6 +820,30 @@ impl App {
             }
             tray::click(&t, c, x, y);
         }
+    }
+    pub fn targets(&mut self) {
+        self.around();
+        crate::aim::drag(&self.link);
+    }
+    /// The user showed which window or tab they mean.
+    pub fn aim(&mut self, a: crate::aim::Aim) {
+        let k = &mut self.st.chat;
+        // He was at the wrong one, or asked which: then he goes on there at once with the same task.
+        let on = k.hands.task.is_some() && (k.hands.busy || k.hands.instead || !k.hands.which.is_empty());
+        k.aims = None;
+        k.hands.instead = on;
+        (k.hands.pin, k.hands.armed) = (Some(a.clone()), true);
+        if on {
+            let hands = std::mem::take(&mut k.hands);
+            crate::pilot::halt();
+            crate::ask::stop();
+            (k.busy, k.hands) = (false, crate::hands::Hands { busy: false, ask: None, ..hands });
+            let around = self.around();
+            self.st.chat.ask(&self.link, format!("{} {}", tr("I mean this one:"), a.title), around);
+        }
+        self.st.drafts.insert(Field::Shelf, TextBox::default());
+        self.set_field(Some(Field::Ask));
+        self.dirty |= topic::ASK;
     }
     /// What the local model is told of the user's day.
     fn around(&self) -> crate::lookup::Around {
