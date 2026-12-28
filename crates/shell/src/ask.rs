@@ -751,7 +751,10 @@ fn ask(link: &Link, turns: &[Turn], around: Around, talks: &Talks, secret: bool,
             let few = match found {
                 aim::Found::Here(a, reads) => {
                     if let Some(a) = a {
-                        (t.window, t.title, t.tab, t.aim) = (a.window, a.title.clone(), a.tab.clone(), Some(a));
+                        // A message goes to an app that may not be open yet. Then the window in front is not where he works.
+                        let astray = pin.is_none() && off.is_none() && a.window == front && crate::people::messaging(&q) && !aim::calls(&q, &a);
+                        (t.window, t.title, t.tab) = (a.window, a.title.clone(), a.tab.clone());
+                        t.aim = Some(a).filter(|_| !astray);
                     }
                     if !reads.is_empty() || off.is_none() {
                         t.reads = reads;

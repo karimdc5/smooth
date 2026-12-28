@@ -162,8 +162,8 @@ impl View {
     /// Press it, as one would with the mouse. `mouse`: move there; without it, or if something lies over it, it is told to act.
     pub fn press(&self, i: usize, mouse: bool, stop: &AtomicBool) -> Result<(), Trouble> {
         let e = &self.held.get(i).ok_or(Trouble::NoSuch)?.0;
-        let mut hand = self.form.ready(e, stop)?;
-        if mouse && self.form.click(e, &mut hand)? {
+        let hand = self.form.ready(e, stop)?;
+        if mouse && self.form.click(e, &hand)? {
             return hand.wait(350);
         }
         unsafe {
@@ -195,12 +195,14 @@ impl View {
     }
     /// Turn the wheel over the middle of it. `by`: how many notches, up if positive.
     pub fn scroll(&self, by: i32, stop: &AtomicBool) -> Result<(), Trouble> {
-        let mut hand = self.form.front(stop)?;
+        let hand = self.form.front(stop)?;
         let p = POINT { x: (self.area.left + self.area.right) / 2, y: (self.area.top + self.area.bottom) / 2 };
         if root(unsafe { WindowFromPoint(p) }) != self.form.window {
             return Err(Trouble::Gone);
         }
-        hand.go(p)?;
+        if !hand.go(p)? {
+            return Err(Trouble::Held);
+        }
         for _ in 0..by.abs().min(15) {
             let mut w = mouse(MOUSEEVENTF_WHEEL);
             w.Anonymous.mi.mouseData = (120 * by.signum()) as u32;
@@ -238,24 +240,17 @@ impl View {
     }
     /// Press a point that `at` was asked about.
     pub fn press_at(&self, x: i32, y: i32, stop: &AtomicBool) -> Result<(), Trouble> {
-        let mut hand = self.form.front(stop)?;
+        let hand = self.form.front(stop)?;
         let p = POINT { x, y };
-        hand.go(p)?;
+        if !hand.go(p)? || !hand.put(p)? {
+            return Err(Trouble::Held);
+        }
         if root(unsafe { WindowFromPoint(p) }) != self.form.window {
             return Err(Trouble::Gone);
         }
         hand.keys(&[mouse(MOUSEEVENTF_LEFTDOWN), mouse(MOUSEEVENTF_LEFTUP)]);
         hand.wait(350)
     }
-}
-/// Escape is down right now.
-pub fn escape() -> bool {
-    unsafe { GetAsyncKeyState(VK_ESCAPE.0 as i32) < 0 }
-}
-pub fn cursor() -> (i32, i32) {
-    let mut p = POINT::default();
-    let _ = unsafe { GetCursorPos(&mut p) };
-    (p.x, p.y)
 }
 /// A window that asks something in front of another one is worked with in its place.
 pub fn on_top(window: isize) -> isize {

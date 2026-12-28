@@ -9,6 +9,7 @@ mod drop;
 mod guard;
 mod folders;
 mod hands;
+mod people;
 mod pilot;
 mod here;
 mod icons;

@@ -351,6 +351,10 @@ pub fn find(q: &str, all: &[Aim], front: isize, pin: Option<&Aim>, not: Option<&
     reads.retain(|r| here.as_ref().is_none_or(|h| !h.same(r)));
     Found::Here(here, reads)
 }
+/// Whether the user's words name it, or its program.
+pub fn calls(q: &str, a: &Aim) -> bool {
+    named(q).iter().any(|n| n.here || fits(&n.words, a) != (0, false))
+}
 /// The answer to "which one?": by its number, its screen or its words. None if it is none of them.
 pub fn among(q: &str, of: &[Aim]) -> Option<Aim> {
     let w = split(q);
@@ -637,6 +641,11 @@ mod tests {
         assert_eq!(to("no i meant the lamp shop tab", 4), "3.1");
         assert_eq!(to("no i meant the bakery tab", 1), "1.4");
         assert_eq!(to("wrong tab", 1), "which 2 3.1 4");
+    }
+    #[test]
+    fn a_message_is_not_for_the_window_in_front() {
+        let d = desk();
+        assert!(calls("write hi to sam in discord", &d[5]) && calls("send it in this window", &d[1]) && !calls("message sam on telegram", &d[1]));
     }
     #[test]
     fn which_one() {
