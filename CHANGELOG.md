@@ -11,7 +11,7 @@ those who use Smooth: what they will notice, in plain words.
   apps you want in it, or the small × to take one off. An app can be in both.
 - Pin icons in quick settings opens that page at the tray icons, with what runs in the background first, instead of a long list of switches.
 - The glass icons look the same whether their app is open or not: always its logo, with a small light for a message or a call. A dot below shows
-  that it has a window. The wallpaper no longer makes some of them darker than others.
+  that it has a window. An icon that draws a number, such as a temperature, keeps it. The wallpaper no longer makes some of them darker than others.
 
 ## 2026.12.2
 

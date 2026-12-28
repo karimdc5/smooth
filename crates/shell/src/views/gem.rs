@@ -137,12 +137,12 @@ pub fn pill(p: &mut Painter, r: Rect, dark: bool) {
 }
 
 /// What a program shows next to the clock, set in a tile: the logo of its app, so that it looks the same whether it is
-/// running or not. Their own icons are often plain white, and then the glass is all one sees of them.
+/// running or not. Their own icons are often plain white, and then the glass is all one sees of them. A number stays.
 pub fn running(ui: &mut Ui, i: usize, r: Rect) {
     let st = ui.st;
     let app = st.behind(&st.tray[i]);
     let tint = app.as_deref().and_then(crate::here::by_id).map_or(CLEAR, |k| k.tint);
-    match app.and_then(|k| st.icon(&k)) {
+    match st.logo(i) {
         Some(b) => set(ui, r, APP, tint, |ui, r| logo(ui, i, &b, r)),
         None => set(ui, r, TRAY, tint, |ui, r| ui.picture(&IconRef::File(format!("tray:{i}")), r)),
     }

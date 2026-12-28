@@ -126,6 +126,37 @@ pub fn signal(usual: &[u8], now: &[u8]) -> Option<Color> {
     (count[i] > 0.0).then(|| Color { r: sum[i].0 / count[i], g: sum[i].1 / count[i], b: sum[i].2 / count[i], a: 1.0 })
 }
 
+/// How much two pictures look the same, whatever their size, their margins and the places of small signs on them: 1 for
+/// the same one and about 0 for any two. Both are premultiplied BGRA, with their width.
+pub fn alike(a: (&[u8], u32), b: (&[u8], u32)) -> f32 {
+    const N: usize = 12;
+    // What is light and there, in a small square that fits what can be seen.
+    let small = |(px, w): (&[u8], u32)| {
+        let (px, w) = (px.as_chunks::<4>().0, w.max(1) as usize);
+        let seen = || px.iter().enumerate().filter(|(_, p)| p[3] > 40).map(|(i, _)| (i % w, i / w));
+        let (l, r) = (seen().map(|p| p.0).min()?, seen().map(|p| p.0).max()? + 1);
+        let (t, b) = (seen().map(|p| p.1).min()?, seen().map(|p| p.1).max()? + 1);
+        let part = |i: usize, from: usize, to: usize| {
+            let at = |i: usize| from + (to - from) * i / N;
+            at(i)..at(i + 1).max(at(i) + 1)
+        };
+        let cell = |x: usize, y: usize| {
+            let (mut sum, mut n) = (0.0, 0.0);
+            for p in part(y, t, b).flat_map(|y| part(x, l, r).filter_map(move |x| px.get(y * w + x))) {
+                (sum, n) = (sum + p[0] as f32 + p[1] as f32 + p[2] as f32, n + 1.0);
+            }
+            sum / f32::max(n, 1.0)
+        };
+        let v: Vec<f32> = (0..N * N).map(|i| cell(i % N, i / N)).collect();
+        let mean = v.iter().sum::<f32>() / v.len() as f32;
+        Some(v.into_iter().map(|x| x - mean).collect::<Vec<_>>())
+    };
+    let (Some(a), Some(b)) = (small(a), small(b)) else { return 0.0 };
+    let dot = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>();
+    let size = (dot(&a, &a) * dot(&b, &b)).sqrt();
+    if size > 1.0 { dot(&a, &b) / size } else { 0.0 }
+}
+
 /// Same hue, in the range where it works as an accent on dark and light glass.
 pub fn vivid(c: Color) -> Color {
     let (h, s, l) = c.hsl();
@@ -269,6 +300,23 @@ mod tests {
         assert_eq!(hue(&[(0x4752c4, 200), (0xffffff, 40)]), None, "the same blue, a little darker");
         assert_eq!(hue(&[(0xffffff, 200), (0x303030, 40)]), None, "a grey icon is only another style");
         assert_eq!((signal(&[], &[]), signal(&logo, &[])), (None, None));
+    }
+    #[test]
+    fn a_picture_is_like_itself_at_any_size_and_unlike_others() {
+        // A ring in the middle, with margins, and three bars.
+        let draw = |n: i32, f: &dyn Fn(f32, f32) -> bool| -> Vec<u8> { (0..n * n).flat_map(|i| [if f((i % n) as f32 / n as f32, (i / n) as f32 / n as f32) { 255 } else { 0 }; 4]).collect() };
+        let ring = |x: f32, y: f32| (0.2..0.4).contains(&(x - 0.5).hypot(y - 0.5));
+        let bars = |x: f32, y: f32| y > 0.2 && y < 0.8 && (x * 5.0) as i32 % 2 == 0;
+        // With a sign in its corner, as programs do.
+        let signed = |x: f32, y: f32| ring(x, y) || (x - 0.75).hypot(y - 0.75) < 0.12;
+        let (large, small, other, sign) = (draw(64, &ring), draw(20, &ring), draw(32, &bars), draw(32, &signed));
+        assert!(alike((&large, 64), (&large, 64)) > 0.99);
+        assert!(alike((&large, 64), (&small, 20)) > 0.8);
+        assert!(alike((&large, 64), (&sign, 32)) > 0.5);
+        assert!(alike((&large, 64), (&other, 32)) < 0.4);
+        // Nothing to compare: empty, or one colour.
+        assert_eq!(alike((&[], 0), (&large, 64)), 0.0);
+        assert_eq!(alike((&[255; 64], 4), (&[255; 64], 4)), 0.0);
     }
     #[test]
     fn text_is_readable_on_every_accent() {

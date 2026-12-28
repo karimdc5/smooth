@@ -261,7 +261,7 @@ fn icon(ui: &mut Ui, i: usize, r: Rect) {
 /// moment.
 fn logo(ui: &mut Ui, i: usize, r: Rect) {
     let st = ui.st;
-    let Some(b) = st.behind(&st.tray[i]).and_then(|k| st.icon(&k)) else {
+    let Some(b) = st.logo(i) else {
         // They are made for the bar, and get rough when they are large.
         return ui.picture(&IconRef::File(format!("tray:{i}")), r.center(24.0, 24.0));
     };

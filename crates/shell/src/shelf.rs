@@ -97,6 +97,16 @@ impl State {
             _ => tip.into(),
         }
     }
+    /// The logo to show for that icon. None if there is no app behind it, or if its own picture says more: a number that
+    /// it measures.
+    pub fn logo(&self, i: usize) -> Option<std::rc::Rc<smooth_compose::Bitmap>> {
+        let t = &self.tray[i];
+        let id = self.behind(t)?;
+        let b = self.icon(&id)?;
+        let same = |p: &os::image::Pixels| smooth_core::color::alike((&b.bgra, b.w), (&p.bgra, p.w)) > 0.6;
+        let own = t.measures() && crate::here::by_id(&id).is_none() && !t.image.as_ref().is_some_and(|p| same(p));
+        (!own).then_some(b)
+    }
     /// Whether that icon has a place on the bar, and what changes it.
     pub fn icon_seat(&self, i: usize) -> (bool, Act) {
         let key = &self.tray[i].pin_key;
@@ -511,6 +521,24 @@ mod tests {
         assert!(st.icon_seat(0).0 && matches!(st.icon_seat(0).1, Act::Keep(_, false)));
         st.drafts.insert(Field::Apps, TextBox::new("left"));
         assert_eq!(all(&st), [Tile::Icon(1)]);
+    }
+    #[test]
+    fn a_meter_keeps_its_number_and_others_show_their_logo() {
+        let mut st = state();
+        let bars = |up: bool| -> Vec<u8> { (0..256).flat_map(|i| [if (if up { i % 16 } else { i / 16 }) % 6 < 3 { 255 } else { 0 }; 4]).collect() };
+        st.icons.borrow_mut().insert("Notes".into(), Some(smooth_compose::Bitmap::new(16, 16, bars(true))));
+        let mut icon = |tip: &str, up: bool| {
+            let mut i = os::tray::Icon::default();
+            (i.pin_key, i.tip, i.exe) = ("app:notes:1".into(), tip.into(), r"C:\P\Notes.exe".into());
+            i.image = Some(os::image::Pixels { w: 16, h: 16, bgra: bars(up) }.into());
+            st.tray.push(i);
+        };
+        icon("Notes", false);
+        icon("CPU 54 °C", false);
+        icon("Left 80%", true);
+        assert!(st.logo(0).is_some(), "a plain sign instead of the logo");
+        assert!(st.logo(1).is_none(), "a number");
+        assert!(st.logo(2).is_some(), "looks like the logo and only tells a number");
     }
     #[test]
     fn added_ones_are_in_the_list_once() {

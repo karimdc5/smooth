@@ -34,6 +34,19 @@ impl Icon {
         !self.hidden && !self.of_windows() && self.image.is_some()
     }
 
+    /// Whether it tells a measured number, such as `CPU 54 °C` or `Battery: 80%`. Its picture may be that number then.
+    pub fn measures(&self) -> bool {
+        const UNITS: [&str; 16] = ["%", "°", "º", "c", "f", "w", "v", "mhz", "ghz", "rpm", "fps", "kb", "mb", "gb", "ms", "db"];
+        let tip = self.tip.to_lowercase();
+        let tip = tip.trim();
+        let after = |(i, c): (usize, char)| {
+            let rest = tip[i + c.len_utf8()..].trim_start_matches([' ', '\u{a0}', '\u{202f}']);
+            let unit = UNITS.iter().filter_map(|u| rest.strip_prefix(u)).any(|r| !r.starts_with(char::is_alphanumeric));
+            c.is_ascii_digit() && (unit || rest.starts_with('°'))
+        };
+        tip.parse::<f32>().is_ok() || tip.char_indices().any(after)
+    }
+
     /// Volume, network, battery and notifications, which Windows itself puts there.
     pub fn of_windows(&self) -> bool {
         (0x7820_AE73..=0x7820_AE76).contains(&(self.guid as u32))
@@ -395,6 +408,12 @@ pub fn double_click_time() -> std::time::Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn measured_numbers_are_told_from_others() {
+        let is = |tip: &str| Icon { tip: tip.into(), ..Default::default() }.measures();
+        assert!(["CPU 54 °C", "Core #0: 45°C\r\nCore #1: 47°C", "Battery: 80%", "Fan 1200 RPM", "3.4 GHz", "54", "12,5 W"].into_iter().all(is));
+        assert!(!["", "Talk", "Talk (3)", "3 unread messages", "Notes 2.4.1", "4 friends online", "Meeting at 5 with Eva", "%"].into_iter().any(is));
+    }
     #[test]
     fn a_remembered_icon_has_the_key_it_is_pinned_with() {
         let g = GUID::from_u128(0x00112233_4455_6677_8899_aabbccddeeff);
