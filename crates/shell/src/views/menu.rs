@@ -52,6 +52,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             }
             v.push(None);
             v.push(if t.is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
+            v.push(if st.kept(id) { i(g::UNPIN, tr("Take away from the tray icons"), Act::Keep(id.clone(), false)) } else { i(g::PIN, tr("Keep next to the tray icons"), Act::Keep(id.clone(), true)) });
             v.push(if st.cfg.bar.icons.contains_key(id) { i(g::RESTART, tr("Original icon"), Act::ResetIcon(id.clone())) } else { i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone())) });
             v.push(i(g::HIDE, tr("Hide from the bar"), Act::HideApp(id.clone())));
             if open {
@@ -87,6 +88,18 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 None,
                 bad(g::DELETE, tr("Remove from the list"), Act::ForgetApp(id.clone())),
             ]
+        }
+        Menu::Kept(id) => {
+            let open = st.wins.iter().filter(|w| st.owner.get(&w.hwnd).is_some_and(|o| o == id)).count();
+            let mut v = vec![i(g::WINDOW, tr("Open"), Act::App(id.clone()))];
+            if open > 1 {
+                v.push(i(g::APPS, tr("All windows"), Act::Windows(id.clone())));
+            }
+            v.extend([None, i(g::UNPIN, tr("Take off the bar"), Act::Keep(id.clone(), false)), i(g::ADD, tr("Add apps"), Act::Open(What::Add))]);
+            if open > 0 {
+                v.extend([None, i(g::CLOSE, if open > 1 { tr("Close all windows") } else { tr("Close") }, Act::CloseApp(id.clone())), bad(g::STOP, tr("End task"), Act::EndTask(id.clone()))]);
+            }
+            v
         }
         Menu::Uninstall(id) => {
             // The question comes first, right under the pointer, so a second click hits nothing.

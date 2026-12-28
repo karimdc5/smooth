@@ -54,6 +54,34 @@ fn pin_key(r: &Request, by_guid: bool) -> String {
     format!("class:{}:{}", String::from_utf16_lossy(&name[..len as usize]), r.uid)
 }
 
+/// The same key for an icon that Windows remembers: its program, number and GUID in braces.
+fn key_of(exe: &str, uid: u32, own: Option<&str>) -> String {
+    match own.and_then(|g| GUID::try_from(g.trim_matches(['{', '}'])).ok()).filter(|g| *g != GUID::zeroed()) {
+        Some(g) => {
+            let mut b = [0; 16];
+            b[..4].copy_from_slice(&g.data1.to_le_bytes());
+            b[4..6].copy_from_slice(&g.data2.to_le_bytes());
+            b[6..8].copy_from_slice(&g.data3.to_le_bytes());
+            b[8..].copy_from_slice(&g.data4);
+            format!("guid:{:032x}", u128::from_le_bytes(b))
+        }
+        None => format!("app:{}:{uid}", crate::util::file_stem(exe).to_lowercase()),
+    }
+}
+/// The programs behind all icons there have ever been, by the key of the icon. Windows keeps a list of them.
+pub fn remembered() -> Vec<(String, String)> {
+    use crate::util::{reg_keys, reg_text, reg_u32};
+    use windows::Win32::System::Registry::HKEY_CURRENT_USER;
+    const LIST: &str = r"Control Panel\NotifyIconSettings";
+    let one = |k: String| {
+        let at = format!("{LIST}\\{k}");
+        let exe = reg_text(HKEY_CURRENT_USER, &at, "ExecutablePath").filter(|p| p.contains(":\\"))?;
+        let key = key_of(&exe, reg_u32(HKEY_CURRENT_USER, &at, "UID").unwrap_or(0), reg_text(HKEY_CURRENT_USER, &at, "IconGuid").as_deref());
+        Some((key, exe))
+    };
+    reg_keys(HKEY_CURRENT_USER, LIST).into_iter().filter_map(one).collect()
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Icons(Vec<Icon>),
@@ -367,6 +395,15 @@ pub fn double_click_time() -> std::time::Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_remembered_icon_has_the_key_it_is_pinned_with() {
+        let g = GUID::from_u128(0x00112233_4455_6677_8899_aabbccddeeff);
+        let raw = u128::from_le_bytes(unsafe { std::mem::transmute::<GUID, [u8; 16]>(g) });
+        let r = Request { guid: raw, ..parse(&wire(ADD, 1, 0, "")).unwrap() };
+        assert_eq!(key_of(r"C:\P\Talk.exe", 7, Some("{00112233-4455-6677-8899-AABBCCDDEEFF}")), pin_key(&r, true));
+        assert_eq!(key_of(r"C:\P\Talk.exe", 7, None), "app:talk:7");
+        assert_eq!(key_of(r"C:\P\Talk.exe", 7, Some("oops")), "app:talk:7");
+    }
     fn wire(what: u32, uid: u32, flags: u32, tip: &str) -> Vec<u8> {
         let mut b = vec![0u8; 8 + 956];
         let mut put = |at: usize, v: u32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());

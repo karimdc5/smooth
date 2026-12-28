@@ -30,7 +30,7 @@ pub fn size(ctx: Ctx) -> (f32, f32) {
 
 fn view(v: View) -> (char, &'static str) {
     match v {
-        View::All => (g::APPS, tr("All apps")),
+        View::All => (g::APPS, tr("All")),
         View::Used => (g::CLOCK, tr("Most used")),
         View::Own => (g::ADD, tr("Added by you")),
         View::Of(Group::Browsers) => (g::GLOBE, tr("Browsers")),
@@ -175,6 +175,29 @@ pub fn body(ui: &mut Ui) {
     }
 }
 
+fn cell(ui: &mut Ui, app: &smooth_platform::apps::App, r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let on = st.on_bar(&app.id);
+    let long = ui.p.measure(&app.name, 12.0, 400) > r.w - 12.0;
+    let s = ui.spot(r, &app.name, 18.0, Act::OnBar(app.id.clone(), !on));
+    s.role = Role::Toggle(on);
+    s.alt = Act::Open(What::Menu(if st.cfg.bar.added.contains_key(&app.id) { Menu::Added(app.id.clone()) } else { Menu::StartApp(app.id.clone()) }));
+    if long {
+        s.tip = Some(app.name.clone());
+    }
+    if !ui.p.sees(r) {
+        return;
+    }
+    gem::tinted(ui.p, r, 18.0, if on { c.accent } else { gem::CLEAR.alpha(1.0) });
+    picture(ui, &app.id, rect(r.cx() - ICON / 2.0, r.y + 18.0, ICON, ICON));
+    ui.center(&app.name, rect(r.x + 6.0, r.y + 70.0, r.w - 12.0, 20.0), 12.0, if on { 600 } else { 400 }, c.text);
+    if on {
+        let b = rect(r.right() - 25.0, r.y + 7.0, 18.0, 18.0);
+        ui.p.fill(b, 9.0, c.accent);
+        ui.p.icon(g::CHECK, b, 10.0, c.on_accent);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,31 +229,11 @@ mod tests {
             "Programs and shortcuts",
             "All files",
             "Choose which apps are on the bar",
+            "Take off the bar",
+            "Keep next to the tray icons",
+            "Take away from the tray icons",
         ];
         let missing: Vec<_> = own.into_iter().chain(parts).chain(heads).filter(|t| !smooth_core::i18n::known(t)).collect();
         assert!(missing.is_empty(), "{missing:#?}");
-    }
-}
-
-fn cell(ui: &mut Ui, app: &smooth_platform::apps::App, r: Rect) {
-    let (st, c) = (ui.st, ui.c);
-    let on = st.on_bar(&app.id);
-    let long = ui.p.measure(&app.name, 12.0, 400) > r.w - 12.0;
-    let s = ui.spot(r, &app.name, 18.0, Act::OnBar(app.id.clone(), !on));
-    s.role = Role::Toggle(on);
-    s.alt = Act::Open(What::Menu(if st.cfg.bar.added.contains_key(&app.id) { Menu::Added(app.id.clone()) } else { Menu::StartApp(app.id.clone()) }));
-    if long {
-        s.tip = Some(app.name.clone());
-    }
-    if !ui.p.sees(r) {
-        return;
-    }
-    gem::tinted(ui.p, r, 18.0, if on { c.accent } else { gem::CLEAR.alpha(1.0) });
-    picture(ui, &app.id, rect(r.cx() - ICON / 2.0, r.y + 18.0, ICON, ICON));
-    ui.center(&app.name, rect(r.x + 6.0, r.y + 70.0, r.w - 12.0, 20.0), 12.0, if on { 600 } else { 400 }, c.text);
-    if on {
-        let b = rect(r.right() - 25.0, r.y + 7.0, 18.0, 18.0);
-        ui.p.fill(b, 9.0, c.accent);
-        ui.p.icon(g::CHECK, b, 10.0, c.on_accent);
     }
 }

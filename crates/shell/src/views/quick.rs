@@ -77,7 +77,7 @@ fn brightness_never_controls_a_different_screen() {
 
 /// How tall the list of what can be on the bar is.
 fn tray_rows(st: &State) -> f32 {
-    (crate::here::ALWAYS.len() + tray(st).len()) as f32 * 46.0
+    (crate::here::ALWAYS.len() + st.resting().len() + tray(st).len()) as f32 * 46.0
 }
 
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
@@ -401,6 +401,18 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 row.cut_left(10.0);
                 row.cut_right(54.0);
                 ui.text(k.name, row, 13.0, 500, c.text);
+            }
+            // Those that are not running keep their place too, and have to be found here to give it up.
+            for id in st.resting() {
+                let r = a.cut_top(46.0).inset(0.0, 2.0);
+                let name = st.seat_name(&id);
+                ui.p.fill(r, 13.0, c.card);
+                ui.toggle(r, 12.0, 13.0, true, &name, Act::Keep(id.clone(), false));
+                let mut row = r.inset(12.0, 0.0);
+                ui.picture(&IconRef::App(id), row.cut_left(22.0).center(LOGO, LOGO));
+                row.cut_left(10.0);
+                row.cut_right(54.0);
+                ui.text(&name, row, 13.0, 500, c.text);
             }
             for i in tray(st) {
                 let r = a.cut_top(46.0).inset(0.0, 2.0);

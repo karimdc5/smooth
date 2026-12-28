@@ -319,7 +319,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     st.cfg.bar.toggle_tray_pin(id);
                 }
             }
+            if name == "tray-bar" {
+                // Two that are not running: they keep their place.
+                st.cfg.bar.tray_pins.extend(["keep:Microsoft.Paint_8wekyb3d8bbwe!App", "keep:Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"].map(String::from));
+            }
             if name == "tray-pins" {
+                st.cfg.bar.tray_pins.push("keep:Microsoft.Paint_8wekyb3d8bbwe!App".into());
                 // One whose own icon shows a call at the moment: a dark disc with a green ring.
                 let mut icon = os::tray::Icon::default();
                 (icon.tip, icon.pin_key, icon.exe) = ("Voice chat".into(), "app:voice:1".into(), CALLER.into());
@@ -379,6 +384,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
         "menu" => What::Menu(Menu::App("Notes".into())),
+        "menu-kept" => What::Menu(Menu::Kept("MSEdge".into())),
+        "menu-bar" => What::Menu(Menu::Bar),
+        "menu-added" => {
+            shelf(st);
+            What::Menu(Menu::Added("https://example.com".into()))
+        }
         "menu-screen" => What::Menu(Menu::Screen),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),

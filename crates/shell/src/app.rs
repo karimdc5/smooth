@@ -271,6 +271,7 @@ impl App {
         gfx.shared.set_family(&cfg.look.font);
         let mut st = State::new(cfg, look);
         st.user = util::user_name();
+        st.tray_seen = tray::remembered();
         st.todos = store::load(&file("todos.json"));
         st.own = store::load(&file("events.json"));
         st.stash = store::load(&file("stash.json"));
@@ -1038,8 +1039,9 @@ impl App {
                 st.apps = v;
                 self.mend_pins();
                 self.windows();
+                self.know_tray();
                 self.refresh_search();
-                self.dirty |= topic::APPS | topic::SEARCH;
+                self.dirty |= topic::APPS | topic::SEARCH | topic::TRAY;
             }
             Msg::AppsChanged => {
                 self.apps_changed(1200);
@@ -2079,6 +2081,7 @@ impl App {
                 drop(icons);
                 self.st.tray = v;
                 self.dirty |= topic::TRAY;
+                self.know_tray();
             }
             tray::Event::Balloon { hwnd, title, body } => {
                 let exe = self.st.tray.iter().find(|i| i.hwnd == hwnd).and_then(|i| util::process_path(tray::owner_pid(i))).unwrap_or_default();
@@ -2319,6 +2322,9 @@ impl App {
             self.after(Tick::Restyle, 0);
         }
         self.dirty = topic::ALL;
+        if was.bar.tray_pins != now.bar.tray_pins {
+            self.know_tray();
+        }
     }
 
     pub fn save(&mut self) {

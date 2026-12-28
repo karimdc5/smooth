@@ -33,6 +33,9 @@ impl Kept {
 /// Those on the bar unless they were switched off.
 pub const ALWAYS: [&Kept; 2] = [&SPOTIFY, &FIREFOX];
 
+pub fn by_id(id: &str) -> Option<&'static Kept> {
+    ALL.into_iter().find(|k| k.id == id)
+}
 /// The app a tray icon belongs to, by the key it is pinned with.
 pub fn of_tray(key: &str) -> Option<&'static Kept> {
     ALL.into_iter().find(|k| k.tray.is_some_and(|t| key.starts_with(t)))

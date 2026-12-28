@@ -69,6 +69,8 @@ pub enum Menu {
     StartApp(String),
     /// One that the user added to the list.
     Added(String),
+    /// One that keeps its place next to the tray icons.
+    Kept(String),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
@@ -196,6 +198,8 @@ pub enum Act {
     StartPin(String, bool),
     /// On the bar or off it, wherever it has its place there.
     OnBar(String, bool),
+    /// Next to the tray icons for good, whether it runs or not.
+    Keep(String, bool),
     AddView(smooth_core::catalog::View),
     /// Look for something that is not in the list: a folder, or else a program.
     AddPlace(bool),
@@ -517,6 +521,8 @@ pub struct State {
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
     pub tray: Vec<os::tray::Icon>,
+    /// The programs behind the icons that Windows remembers, by the key they are pinned with.
+    pub tray_seen: Vec<(String, String)>,
 
     pub weather: Option<Weather>,
     pub towns: Vec<Town>,
@@ -615,6 +621,7 @@ impl State {
             shot: None,
             volume_until: None,
             tray: vec![],
+            tray_seen: vec![],
             weather: None,
             towns: vec![],
             events: vec![],
@@ -707,14 +714,23 @@ impl State {
         if let Some(k) = crate::here::of_tray(&i.pin_key) {
             return Some(k.id.into());
         }
-        let exe = i.exe.to_lowercase();
+        self.app_of_program(&i.exe)
+    }
+    /// The app a program belongs to, or else its path; nothing for parts of Windows.
+    pub fn app_of_program(&self, path: &str) -> Option<String> {
+        let exe = path.to_lowercase();
         let windows = std::env::var("SystemRoot").unwrap_or_default().to_lowercase() + "\\";
         if exe.is_empty() || exe.starts_with(&windows) {
             return None;
         }
         let inside = |place: &str| !place.is_empty() && exe.strip_prefix(&place.to_lowercase()).is_some_and(|r| r.starts_with('\\'));
         let app = self.apps.iter().find(|a| a.target.to_lowercase() == exe).or_else(|| self.apps.iter().find(|a| a.id.contains('!') && inside(&a.place)));
-        Some(app.map_or(i.exe.clone(), |a| a.id.clone()))
+        if let Some(a) = app {
+            return Some(a.id.clone());
+        }
+        // Those that update themselves run from another folder than the one they are started from.
+        let apps: Vec<(&str, &str)> = self.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
+        Some(smooth_core::tasks::match_app("", path, &apps).map_or(path.into(), |n| self.apps[n].id.clone()))
     }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)

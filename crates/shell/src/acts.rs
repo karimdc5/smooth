@@ -92,6 +92,7 @@ impl App {
                 self.set(|c| c.bar.start_pins = Some(v));
             }
             Act::OnBar(id, on) => self.put_on_bar(&id, on),
+            Act::Keep(id, on) => self.seat(&id, on),
             Act::AddView(v) => {
                 self.st.add.view = v;
                 self.st.drafts.insert(Field::Apps, TextBox::default());

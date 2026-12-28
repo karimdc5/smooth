@@ -121,7 +121,8 @@ const SHEETS: [Sheet; 9] = [
         sub: "Floating islands of glass. Drag them, or the apps on them, into any order.",
         rogue: false,
         cards: &[
-            new(g::PIN, "Apps that stay", "", "Spotify and Firefox, and Claude and Grok Bot once pinned. They open on the screen where you click."),
+            new(g::PIN, "Apps that stay", "", "What you keep next to the tray icons stays when it is closed or force quit. A click opens it on that screen."),
+            new(g::MORE, "Keep it or take it off", "", "Right-click an app on the bar. For a program with its own menu, hold Shift."),
             new(g::ADD, "Add any app", "", "Right-click the bar and choose Add apps. One click puts an app there, and you can add your own programs, folders and websites."),
             new(g::HEADPHONES, "Headset battery", "", "For the Corsair VOID MAX WIRELESS."),
             new(g::BOLT, "AI limits", "", "What is left or used of your Claude Code, Codex and T3 Code plans. Claude Code now updates by itself."),

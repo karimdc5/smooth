@@ -204,12 +204,15 @@ pub struct Bar {
     pub added: BTreeMap<String, String>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
+    /// The app behind each of them that has been seen running. It keeps the place when the program ends.
+    pub tray_apps: BTreeMap<String, String>,
 }
 
 impl Bar {
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
+            self.tray_apps.remove(key);
         } else {
             self.tray_pins.push(key.to_owned());
             self.seat_tray();
@@ -361,6 +364,7 @@ impl Default for Bar {
             added: BTreeMap::new(),
             // These two are only there for whoever switches them on.
             tray_pins: ["spotify:off", "firefox:off"].map(String::from).to_vec(),
+            tray_apps: BTreeMap::new(),
         }
     }
 }

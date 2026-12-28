@@ -11,10 +11,74 @@ use smooth_core::tasks::Shortcut;
 use smooth_platform as os;
 use smooth_platform::util::thread;
 
+/// What stands next to the tray icons.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Seat {
+    /// The icon of a running program, by its number.
+    Icon(usize),
+    /// An app that keeps its place, whether it is running or not.
+    App(String),
+}
+/// How the entry of an app begins that was put there by itself and not by its tray icon.
+const KEEP: &str = "keep:";
+
 impl State {
-    /// Whether an app has a place on the bar. Two of them have theirs next to the tray icons.
+    /// The app that a pinned tray icon stands for, also when it is not running.
+    fn app_of_pin(&self, key: &str) -> Option<String> {
+        if let Some(id) = key.strip_prefix(KEEP) {
+            return Some(id.into());
+        }
+        if let Some(id) = crate::here::of_tray(key).map(|k| k.id.to_string()).or_else(|| self.cfg.bar.tray_apps.get(key).cloned()) {
+            return Some(id);
+        }
+        // Pinned before this was written down: Windows may know the program.
+        if let Some(id) = self.tray_seen.iter().filter(|s| s.0 == key).find_map(|s| self.app_of_program(&s.1)).filter(|id| self.app(id).is_some() || std::path::Path::new(id).is_file()) {
+            return Some(id);
+        }
+        // Or else the key has the name of the program, which is often that of the app.
+        let program = key.strip_prefix("app:")?.rsplit_once(':')?.0;
+        let mut fits = self.apps.iter().filter(|a| a.name.to_lowercase() == program || os::util::file_stem(&a.target).to_lowercase() == program);
+        let first = fits.next()?;
+        fits.all(|a| a.name == first.name).then(|| first.id.clone())
+    }
+    /// Everything next to the tray icons, in its order and each app once.
+    pub fn seats(&self) -> Vec<Seat> {
+        let pins = &self.cfg.bar.tray_pins;
+        let live = |key: &String| self.tray.iter().position(|t| t.available() && t.pin_key == *key);
+        let mut there: Vec<String> = pins.iter().filter_map(live).filter_map(|i| self.behind(&self.tray[i])).collect();
+        let always = ALWAYS.into_iter().filter(|k| k.on_bar(pins)).map(|k| Seat::App(k.id.into()));
+        let mut v: Vec<Seat> = always.collect();
+        for key in pins {
+            if let Some(i) = live(key) {
+                v.push(Seat::Icon(i));
+            } else if let Some(id) = self.app_of_pin(key).filter(|id| !there.contains(id)) {
+                there.push(id.clone());
+                if !v.contains(&Seat::App(id.clone())) {
+                    v.push(Seat::App(id));
+                }
+            }
+        }
+        v
+    }
+    /// Those of them that are apps whose icon is not there, without the two that have a switch of their own.
+    pub fn resting(&self) -> Vec<String> {
+        let own = |id: &String| ALWAYS.iter().any(|k| k.id == id);
+        self.seats().into_iter().filter_map(|s| if let Seat::App(id) = s { Some(id) } else { None }).filter(|id| !own(id)).collect()
+    }
+    /// Whether an app has a place next to the tray icons.
+    pub fn kept(&self, id: &str) -> bool {
+        self.cfg.bar.order.contains(&smooth_core::config::Island::Tray)
+            && self.seats().iter().any(|s| match s {
+                Seat::App(a) => a == id,
+                Seat::Icon(i) => self.behind(&self.tray[*i]).is_some_and(|a| a == id),
+            })
+    }
+    pub fn seat_name(&self, id: &str) -> String {
+        crate::here::by_id(id).map_or_else(|| self.app_name(id), |k| k.name.into())
+    }
+    /// Whether an app has a place on the bar.
     pub fn on_bar(&self, id: &str) -> bool {
-        self.pins().iter().any(|p| p == id) || ALWAYS.iter().any(|k| k.id == id && self.cfg.bar.order.contains(&smooth_core::config::Island::Tray) && k.on_bar(&self.cfg.bar.tray_pins))
+        self.pins().iter().any(|p| p == id) || self.kept(id)
     }
     fn entries(&self) -> Vec<Entry<'_>> {
         self.apps.iter().map(|a| Entry { id: &a.id, name: &a.name, target: &a.target, own: self.cfg.bar.added.contains_key(&a.id) }).collect()
@@ -28,8 +92,12 @@ impl State {
         all.into_iter().map(|(a, s)| (a.clone(), s)).collect()
     }
     fn shown_pins(&self) -> Vec<String> {
-        let kept = ALWAYS.iter().map(|k| k.id).filter(|id| self.on_bar(id)).map(String::from);
-        self.pins().iter().cloned().chain(kept).collect()
+        let mut v = self.pins().to_vec();
+        v.extend(self.seats().into_iter().filter_map(|s| match s {
+            Seat::App(id) => Some(id),
+            Seat::Icon(i) => self.behind(&self.tray[i]),
+        }));
+        v
     }
     pub fn add_views(&self) -> Vec<(View, usize)> {
         catalog::views(&self.entries(), &self.shown_pins(), &self.time())
@@ -92,27 +160,59 @@ impl App {
         if on == self.st.on_bar(id) {
             return;
         }
+        // Two of them have their place next to the tray icons.
+        if !on || ALWAYS.iter().any(|k| k.id == id) {
+            self.seat(id, on);
+        }
         let mut v = self.st.pins().to_vec();
-        let kept = ALWAYS.into_iter().find(|k| k.id == id);
         v.retain(|p| p != id);
-        if on && kept.is_none() {
+        if on && !self.st.kept(id) {
             v.push(id.to_string());
         }
         let pins = (v != self.st.pins()).then_some(v);
         self.set(|c| {
-            if let Some(off) = kept.and_then(|k| k.off) {
-                c.bar.tray_pins.retain(|p| p != off);
-                if on {
-                    c.bar.seat_tray();
-                } else {
-                    c.bar.tray_pins.push(off.to_string());
-                }
-            }
             if on {
                 c.bar.hidden_apps.retain(|h| h != id);
             }
             c.bar.pins = pins.or(c.bar.pins.take());
         });
+    }
+    /// Give an app a place next to the tray icons that it keeps for good, or take it away.
+    pub fn seat(&mut self, id: &str, on: bool) {
+        if on == self.st.kept(id) {
+            return;
+        }
+        let st = &self.st;
+        let icon = st.tray.iter().find(|t| t.available() && st.behind(t).is_some_and(|a| a == id)).map(|t| t.pin_key.clone());
+        let gone: Vec<String> = st.cfg.bar.tray_pins.iter().filter(|k| st.app_of_pin(k).is_some_and(|a| a == id) || icon.as_ref() == Some(*k)).cloned().collect();
+        let off = ALWAYS.iter().find(|k| k.id == id).and_then(|k| k.off);
+        self.set(|c| {
+            let b = &mut c.bar;
+            b.tray_pins.retain(|p| !gone.contains(p) && Some(p.as_str()) != off);
+            b.tray_apps.retain(|k, _| !gone.contains(k));
+            match (on, off) {
+                (true, None) => b.tray_pins.push(icon.unwrap_or(format!("{KEEP}{id}"))),
+                (false, Some(off)) => b.tray_pins.push(off.into()),
+                _ => {}
+            }
+            if on {
+                b.seat_tray();
+            }
+        });
+    }
+    /// Write down which app each pinned tray icon belongs to, while it can be told.
+    pub fn know_tray(&mut self) {
+        let st = &self.st;
+        // Before the apps are known only the path of the program is, and that may be different after its next update.
+        if st.apps.is_empty() {
+            return;
+        }
+        let b = &st.cfg.bar;
+        let pinned = st.tray.iter().filter(|t| t.available() && b.tray_pins.contains(&t.pin_key) && crate::here::of_tray(&t.pin_key).is_none());
+        let new: Vec<(String, String)> = pinned.filter_map(|t| Some((t.pin_key.clone(), st.behind(t)?))).filter(|(k, id)| b.tray_apps.get(k) != Some(id)).collect();
+        if !new.is_empty() {
+            self.set(|c| c.bar.tray_apps.extend(new));
+        }
     }
     /// Things from outside the list: they go on the bar, and into the list for good.
     pub fn add_found(&mut self, all: Vec<Found>) {
@@ -243,6 +343,30 @@ mod tests {
         st.apps = vec![app("Notes", "Notes", r"C:\P\notes.exe"), app("Paint", "Paint", "")];
         st
     }
+    /// Counts only: what is installed here is nobody's business.
+    #[test]
+    #[ignore]
+    fn a_real_list() {
+        let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+        let mut st = state();
+        st.apps = os::apps::installed();
+        let all = st.apps.len();
+        st.apps.extend(os::apps::steam());
+        println!("{all} in the Start menu, {} with games", st.apps.len());
+        for (v, n) in st.add_views() {
+            println!("{v:?}: {n}");
+        }
+        for (h, v) in st.shelves() {
+            println!("{h:?}: {}", v.len());
+        }
+        if let Ok(p) = std::env::var("SMOOTH_CONFIG") {
+            st.cfg = smooth_core::config::Config::load(std::path::Path::new(&p));
+            st.tray_seen = os::tray::remembered();
+            let own = st.cfg.bar.tray_pins.iter().filter(|k| !k.ends_with(":off")).count();
+            println!("{own} pinned next to the tray icons, {} of them stay without running", st.resting().len());
+            println!("the voice chat stays: {}", st.resting().iter().any(|k| k.contains("iscord")));
+        }
+    }
     #[test]
     fn something_installed_is_not_added_a_second_time() {
         let st = state();
@@ -251,6 +375,40 @@ mod tests {
         assert_eq!(known(&st.apps, &s("Paint", "", r"C:\D\Paint.lnk")), ("Paint".into(), true));
         assert_eq!(known(&st.apps, &s(r"C:\G\run.exe", r"C:\G\run.exe", r"C:\D\Run.lnk")), (r"C:\G\run.exe".into(), false));
         assert_eq!(known(&st.apps, &s("Own.Name", "", r"C:\D\Profile.lnk")), (r"C:\D\Profile.lnk".into(), false), "one with arguments stays a shortcut");
+    }
+    #[test]
+    fn a_pinned_program_keeps_its_place_when_it_ends() {
+        let mut st = state();
+        let off = ALWAYS.iter().filter_map(|k| k.off).map(String::from);
+        st.cfg.bar.tray_pins = off.chain(["app:talk:1", "app:talk:2", "app:gone:1", "app:claude:0", "keep:Paint"].map(String::from)).collect();
+        st.cfg.bar.seat_tray();
+        let talk = os::apps::App { id: "com.talk.Talk".into(), name: "Talk".into(), target: r"C:\U\Talk\Update.exe".into(), ..Default::default() };
+        st.apps.push(talk);
+        let app = |id: &str| Seat::App(id.into());
+        let claude = crate::here::of_tray("app:claude:0").unwrap().id;
+        // Not running, and pinned before anybody wrote down what it is.
+        assert_eq!(st.seats(), [app("com.talk.Talk"), app(claude), app("Paint")], "once, and none for what nobody knows");
+        let mut icon = os::tray::Icon::default();
+        (icon.pin_key, icon.exe) = ("app:talk:1".into(), r"C:\U\Talk\app-1.0.2\Talk.exe".into());
+        icon.image = Some(os::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
+        st.tray.push(icon);
+        assert_eq!(st.behind(&st.tray[0]).as_deref(), Some("com.talk.Talk"), "not the folder of this version");
+        assert_eq!(st.seats(), [Seat::Icon(0), app(claude), app("Paint")]);
+        assert!(st.kept("com.talk.Talk") && st.on_bar("com.talk.Talk") && !st.on_bar("Notes"));
+        // One with a name of its own that says nothing: Windows remembers what it was.
+        st.cfg.bar.tray_pins.push("guid:00ff".into());
+        assert_eq!(st.seats().len(), 3);
+        st.tray_seen.push(("guid:00ff".into(), r"C:\P\Notes.exe".into()));
+        assert_eq!(st.seats().last(), Some(&app("Notes")));
+        st.tray_seen.clear();
+        // Ended by force: the icon goes, the place stays, by what was written down even without such a name.
+        st.tray.clear();
+        st.apps.last_mut().unwrap().name = "Something else".into();
+        st.apps.last_mut().unwrap().target.clear();
+        assert!(!st.kept("com.talk.Talk"));
+        st.cfg.bar.tray_apps.insert("app:talk:1".into(), "com.talk.Talk".into());
+        assert!(st.kept("com.talk.Talk"));
+        assert_eq!(st.resting(), ["com.talk.Talk", claude, "Paint"]);
     }
     #[test]
     fn added_ones_are_in_the_list_once() {
